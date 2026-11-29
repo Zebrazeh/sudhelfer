@@ -11866,7 +11866,7 @@ function edStatsHtml() {
 function edIn(path, val, label, o) {
   o = o || {};
   var num = o.num, v = val === null || val === undefined ? '' : (num ? n2(val, o.d === undefined ? 2 : o.d) : val);
-  return '<label class="' + (o.cls || '') + '"><span>' + label + '</span><input data-e="' + path + '"' + (num ? ' data-t="num" type="number" inputmode="decimal" step="any" min="0"' : ' type="text" autocomplete="off"') +
+  return '<label class="' + (o.cls || '') + '"><span>' + label + '</span><input data-e="' + path + '"' + (num ? ' data-t="num" type="text" inputmode="decimal" autocomplete="off" spellcheck="false"' : ' type="text" autocomplete="off"') +
     (o.dis ? ' disabled' : '') + ' value="' + esc(v) + '"></label>';
 }
 function edSel(path, val, label, opts) {
@@ -11948,6 +11948,15 @@ function edRef(path) {
   for (var i = 0; i < p.length - 1; i++) o = o[p[i]];
   return { o: o, key: p[p.length - 1], p: p };
 }
+/* Neu aufbauen erst, nachdem der Fokus ins nächste Feld gewandert ist; dieses Feld danach wieder fokussieren, damit keine Eingabe verloren geht */
+function edRerender() {
+  setTimeout(function () {
+    var a = document.activeElement, p = a && a.getAttribute && a.getAttribute('data-e'), s0 = null, s1 = null;
+    try { s0 = a.selectionStart; s1 = a.selectionEnd; } catch (x) {}
+    renderEdit();
+    if (p) { var n = document.querySelector('[data-e="' + p + '"]'); if (n) { n.focus({ preventScroll: true }); try { if (s0 !== null) n.setSelectionRange(s0, s1); } catch (x) {} } }
+  }, 0);
+}
 function edRefresh() { var e = $('#estats'); if (e) e.innerHTML = edStatsHtml(); }
 document.addEventListener('input', function (e) {
   var path = e.target.getAttribute && e.target.getAttribute('data-e'); if (!path || !ED || e.target.tagName === 'SELECT') return;
@@ -11966,7 +11975,7 @@ document.addEventListener('change', function (e) {
   if (t.tagName === 'SELECT') {
     x.o[x.key] = t.value;
     if (x.p[0] === 'hops') { if (t.value === 'boil') { if (x.o.time === null || x.o.time === undefined) x.o.time = ED.r.boilTime || 60; } }
-    renderEdit(); return;
+    edRerender(); return;
   }
   if (path === 'batchL' || path === 'sha') {
     var o = ED.com[path], n = ED.r[path];
@@ -11976,10 +11985,10 @@ document.addEventListener('change', function (e) {
       ED.notes = {};
     }
     if (n > 0) ED.com[path] = n;
-    renderEdit(); return;
+    edRerender(); return;
   }
-  if ((x.p[0] === 'rests' && x.key === 'temp') || (x.p[0] === 'decoctions' && x.key === 'tempResult')) { renderEdit(); return; }
-  if (x.p[0] === 'malts' && x.key === 'name' && x.o.ebcAuto) { x.o.ebc = guessMaltEBC(x.o.name); renderEdit(); return; }
+  if ((x.p[0] === 'rests' && x.key === 'temp') || (x.p[0] === 'decoctions' && x.key === 'tempResult')) { edRerender(); return; }
+  if (x.p[0] === 'malts' && x.key === 'name' && x.o.ebcAuto) { x.o.ebc = guessMaltEBC(x.o.name); edRerender(); return; }
   if (x.p[0] === 'hops' && x.key === 'alpha') {
     var base = x.o.alphaBase; delete x.o.alphaBase;
     if (ED.auto && base > 0 && x.o.alpha > 0 && x.o.amount > 0 && Math.abs(base - x.o.alpha) > 1e-9) {
