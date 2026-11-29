@@ -712,11 +712,16 @@ function edBatch() { if (ED.wb) ED.r.batchL = Math.max(0.1, Math.round(batchFrom
 function edStatsHtml() {
   edBatch();
   var s = recipeStats(ED.r, ED.cal), b = ED.before, c = ED.cal;
-  var h = edStat(tx('Ausschlagwürze', 'Batch volume'), ED.r.batchL, ED.batch0, 'L', 1) + edStat(tx('Schüttung', 'Grain bill'), s.grist, b.grist, 'kg', 2) + edStat(tx('Stammwürze', 'Original gravity'), s.og, b.og, '°P', 1, !c.hadOg) +
+  /* Ohne sinnvolle Güsse oder bei unplausiblem Ergebnis nichts Falsches anzeigen */
+  var noWater = !(ED.r.mainWater > 0) || !(ED.r.spargeWater >= 0), bad = noWater || !(ED.r.batchL >= 1) || (s.og !== null && !(s.og > 0 && s.og < 40));
+  var bt = bad ? null : ED.r.batchL;
+  if (bad) s = { grist: s.grist, og: null, abv: null, ibu: null, ebc: null, thick: noWater ? null : s.thick };
+  var h = edStat(tx('Ausschlagwürze', 'Batch volume'), bt, ED.batch0, 'L', 1) + edStat(tx('Schüttung', 'Grain bill'), s.grist, b.grist, 'kg', 2) + edStat(tx('Stammwürze', 'Original gravity'), s.og, b.og, '°P', 1, !c.hadOg) +
     edStat(tx('Alkohol', 'Alcohol'), s.abv, b.abv, tx('% vol', '% ABV'), 1, !c.hadAbv) + edStat(tx('Bittere', 'Bitterness'), s.ibu, b.ibu, 'IBU', 0, !c.hadIbu) +
     edStat(tx('Farbe', 'Colour'), s.ebc, b.ebc, 'EBC', 0, !c.hadEbc) + edStat(tx('Hauptguss je kg', 'Strike water/kg'), s.thick, b.thick, 'L/kg', 1);
   var water = '';
-  if (ED.wb && Math.abs(ED.r.batchL - ED.batch0) > 0.05 && ED.r.spargeWater !== null) {
+  if (bad) water = '<div class="ewater"><span class="meta">' + (noWater ? tx('Trag Hauptguss und Nachguss ein (Nachguss 0 L, wenn du ohne Nachguss braust), dann rechnet die App die Werte wieder durch.', 'Enter strike and sparge water (sparge 0 L if you brew without sparging); then the app calculates the values again.') : tx('Mit diesen Werten ergibt sich kein brauchbares Bier (zu wenig Würze oder unplausible Stammwürze). Prüfe Güsse, Schüttung und Kochzeit.', 'These values do not give a usable beer (too little wort or implausible original gravity). Check water, grain bill and boil time.')) + '</span></div>';
+  else if (ED.wb && Math.abs(ED.r.batchL - ED.batch0) > 0.05 && ED.r.spargeWater !== null) {
     var ns = Math.round(spargeForBatch(ED.r, ED.wb, ED.batch0) * 2) / 2;
     water = '<div class="ewater"><span class="meta">' + tx('Die Ausschlagwürze ändert sich, weil Güsse, Schüttung oder Kochzeit geändert sind.', 'The batch volume changes because water, grain bill or boil time were changed.') + '</span><button class="btn" data-act="edWater">' +
       tx('Nachguss auf ', 'Set sparge water to ') + fmtNum(ns, 1) + tx(' L setzen: wieder ', ' L: back to ') + fmtNum(ED.batch0, 1) + ' L</button></div>';
@@ -906,15 +911,22 @@ function edApply() {
   r.name = String(r.name || '').trim();
   if (!r.name) errs.push(tx('Das Rezept braucht einen Namen.', 'The recipe needs a name.'));
   if (!(r.batchL > 0)) errs.push(tx('Dem Rezept fehlt die Ausschlagwürze. Trag sie zuerst in der Übersicht unter „Werte von der Rezeptseite eintragen“ ein (steht auf der Rezeptseite unter dem Titel), dann kann die App die Änderungen durchrechnen.', 'The recipe has no batch volume. First enter it in the overview under “Enter the values from the recipe page” (shown on the recipe page below the title); then the app can calculate the changes.'));
-  if (!(r.boilTime > 0)) errs.push(tx('Trag die Kochzeit in Minuten ein.', 'Enter the boil time in minutes.'));
+  if (!(r.boilTime >= 1 && r.boilTime <= 240)) errs.push(tx('Trag die Kochzeit in Minuten ein (1–240 min).', 'Enter the boil time in minutes (1–240 min).'));
+  if (!(r.mainWater > 0)) errs.push(tx('Trag den Hauptguss in Litern ein (mehr als 0 L).', 'Enter the strike water in litres (more than 0 L).'));
+  if (!(r.spargeWater >= 0)) errs.push(tx('Trag den Nachguss in Litern ein (0 L, wenn du ohne Nachguss braust).', 'Enter the sparge water in litres (0 L if you brew without sparging).'));
+  if (r.mashInTemp !== null && !(r.mashInTemp >= 20 && r.mashInTemp <= 95)) errs.push(tx('Die Einmaisch-Wassertemperatur muss zwischen 20 und 95 °C liegen.', 'The mash-in water temperature must be between 20 and 95 °C.'));
+  if (r.mashOutTemp !== null && !(r.mashOutTemp >= 60 && r.mashOutTemp <= 80)) errs.push(tx('Die Abmaischtemperatur muss zwischen 60 und 80 °C liegen (üblich 76–78 °C).', 'The mash-out temperature must be between 60 and 80 °C (usually 76–78 °C).'));
+  if (r.attenuation !== null && !(r.attenuation >= 50 && r.attenuation <= 100)) errs.push(tx('Der Endvergärungsgrad muss zwischen 50 und 100 % liegen (üblich 65–85 %).', 'The attenuation must be between 50 and 100 % (usually 65–85 %).'));
+  if (r.carbonation !== null && !(r.carbonation >= 1 && r.carbonation <= 10)) errs.push(tx('Die Karbonisierung muss zwischen 1 und 10 g/l CO₂ liegen (üblich 4–7).', 'The carbonation must be between 1 and 10 g/l CO₂ (usually 4–7).'));
   if (!r.malts.length) errs.push(tx('Das Rezept braucht mindestens ein Malz.', 'The recipe needs at least one malt.'));
   var mxT = mashEvents(r).reduce(function (m, e) { var t = e.kind === 'rest' ? (e.r.time > 0 ? e.r.temp : null) : e.d.tempResult; return t !== null && t > m ? t : m; }, 0);
   if (r.mashOutTemp !== null && mxT > r.mashOutTemp + 0.5) errs.push(tx('Die Abmaischtemperatur (', 'The mash-out temperature (') + fmtT(r.mashOutTemp) + tx(') ist niedriger als der wärmste Maischschritt (', ') is lower than the warmest mash step (') + fmtT(mxT) + tx('). Erhöhe die Abmaischtemperatur oder senke den Schritt.', '). Raise the mash-out temperature or lower the step.'));
-  r.decoctions.forEach(function (d) { if (d.kind !== 'infuse' && (!(d.volume > 0) || !(d.tempResult >= 30 && d.tempResult <= 100) || d.restTime === null || (d.partTemp !== null && !(d.partTemp >= 30 && d.partTemp <= 100)))) errs.push(tx('Dekoktion: Teilmaische-Menge, Zieltemperatur (30–100 °C) und Rastzeit eintragen.', 'Decoction: enter decoction amount, target temperature (30–100 °C) and rest time.')); d.partRestTime = d.partRestTime || 0; d.partBoilTime = d.partBoilTime || 0; });
-  r.decoctions.forEach(function (d) { if (d.kind === 'infuse' && (!(d.volume > 0) || !(d.tempResult >= 30 && d.tempResult <= 100) || d.restTime === null)) errs.push(tx('Zubrühen: Wassermenge, Zieltemperatur (30–100 °C) und Rastzeit eintragen.', 'Infusion: enter water amount, target temperature (30–100 °C) and rest time.')); });
-  r.rests.forEach(function (x, i) { if (!(x.temp >= 30 && x.temp <= 100) || x.time === null) errs.push(tx('Rast ', 'Rest ') + (i + 1) + tx(': Temperatur (30–100 °C) und Dauer eintragen.', ': enter temperature (30–100 °C) and duration.')); });
+  r.decoctions.forEach(function (d) { if (d.kind !== 'infuse' && (!(d.volume > 0) || !(d.tempResult >= 30 && d.tempResult <= 80) || d.restTime === null || (d.partTemp !== null && !(d.partTemp >= 30 && d.partTemp <= 80)))) errs.push(tx('Dekoktion: Teilmaische-Menge, Zieltemperatur (30–80 °C), Teilmaische-Rast (30–80 °C) und Rastzeit eintragen.', 'Decoction: enter decoction amount, target temperature (30–80 °C), decoction rest (30–80 °C) and rest time.')); d.partRestTime = d.partRestTime || 0; d.partBoilTime = d.partBoilTime || 0; });
+  r.decoctions.forEach(function (d) { if (d.kind === 'infuse' && (!(d.volume > 0) || !(d.tempResult >= 30 && d.tempResult <= 80) || d.restTime === null)) errs.push(tx('Zubrühen: Wassermenge, Zieltemperatur (30–80 °C) und Rastzeit eintragen.', 'Infusion: enter water amount, target temperature (30–80 °C) and rest time.')); });
+  r.rests.forEach(function (x, i) { if (!(x.temp >= 30 && x.temp <= 80) || x.time === null || x.time > 240) errs.push(tx('Rast ', 'Rest ') + (i + 1) + tx(': Temperatur (30–80 °C) und Dauer (0–240 min) eintragen.', ': enter temperature (30–80 °C) and duration (0–240 min).')); });
   r.malts.forEach(function (m) { if (!String(m.name).trim() || !(m.amount > 0)) errs.push(tx('Malz: Name und Menge fehlen bei „', 'Malt: name or amount is missing for “') + (m.name || '?') + tx('“.', '”.')); });
   r.hops.forEach(function (x) { if (!String(x.name).trim() || !(x.amount > 0)) errs.push(tx('Hopfen: Sorte und Menge fehlen bei „', 'Hops: variety or amount is missing for “') + (x.name || '?') + tx('“.', '”.')); });
+  r.hops.forEach(function (x) { if (x.alpha !== null && x.alpha !== undefined && !(x.alpha > 0 && x.alpha <= 30)) errs.push(tx('Hopfen „', 'Hops “') + (x.name || '?') + tx('“: Alphasäure zwischen 0,1 und 30 % eintragen.', '”: enter an alpha acid between 0.1 and 30 %.')); });
   r.boilAdds.concat(r.fermAdds).forEach(function (z) { if (!String(z.name).trim()) errs.push(tx('Eine weitere Zutat hat keinen Namen.', 'An addition has no name.')); });
   r.dryHops.forEach(function (x) { if (!String(x.name).trim()) errs.push(tx('Ein Stopfhopfen hat keine Sorte.', 'A dry hop has no variety.')); });
   if (errs.length) { dialog(tx('Bitte noch ergänzen', 'Please complete'), '<ul><li>' + errs.map(esc).join('</li><li>') + '</li></ul>', [{ label: 'OK', primary: true }]); return; }
@@ -1091,9 +1103,9 @@ function tryLoad(text, name, isDemo) {
     renderImport(m); return;
   }
   var go = function () { var keep = st || {}; st = fresh(text, name, isDemo); st.logo = keep.logo || null; st.labelStyle = keep.labelStyle || null; st.manuals = keep.manuals || null; st.lang = LANG; st.muted = !!keep.muted; rebuild(); save(); render(); };
-  if (st && st.started && !st.demo) {
+  if (st && st.started) {
     dialog(tx('Laufenden Sud verwerfen?','Discard the current brew?'), tx('<p>Du bist bei Schritt ','<p>You are at step ') + (st.idx + 1) + tx(' von ',' of ') + steps.length + tx('. Das neue Rezept ersetzt diesen Fortschritt.</p>','. The new recipe replaces this progress.</p>'),
-      [{ label: tx('Abbrechen','Cancel') }, { label: tx('Verwerfen und laden','Discard and load'), primary: true, fn: go }]);
+      [{ label: tx('Abbrechen und weiter brauen','Cancel and keep brewing'), fn: render }, { label: tx('Verwerfen und laden','Discard and load'), primary: true, fn: go }]);
   } else go();
 }
 

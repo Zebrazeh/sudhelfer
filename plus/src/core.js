@@ -48,6 +48,8 @@ function hopType(t) {
 
 /* ---------- Parser ---------- */
 /* ---------- Maischplan: Hilfen ---------- */
+/* Anzeige der Teilmaische-Art: im Rezept steht sie deutsch (MMuM-Format) */
+function formName(f) { f = String(f || ''); if (/d(ü|ue)nn|thin/i.test(f)) return tx('Dünnmaische', 'thin mash'); if (/dick|thick/i.test(f)) return tx('Dickmaische', 'thick mash'); return f; }
 function isInfuseForm(f) { return /kochend|boiling|^wasser$|^water$|zubr(ü|ue)h/i.test(String(f || '')); }
 /* Wassertemperatur zum Einmaischen (Einmaischformel, metrisch): Tw = Tr + 0,41 / (L/kg) × (Tr − Tmalz) */
 function strikeTemp(rest, waterL, kg, grainT) {
@@ -327,7 +329,7 @@ function beerxmlToMmum(text) {
     var mm = massOut(kg * 1000);
     if ((ft === 'grain' || ft === 'adjunct') && !after && !SUGARISH.test(name + ' ' + ft)) { o.Malze.push({ Name: name, Menge: mm.Menge, Einheit: mm.Einheit }); maltKg += kg; }
     else if (after) { o.WeitereZutatGaerung.push({ Name: name, Menge: mm.Menge, Einheit: mm.Einheit }); }
-    else { o.Gewuerze_etc.push({ Name: name, Menge: mm.Menge, Einheit: mm.Einheit, Kochzeit: 0 }); W.push('„' + name + tx('“: BeerXML nennt keinen Zeitpunkt. Eingeplant bei Kochende, bitte im Original prüfen.','”: BeerXML gives no time. Scheduled for the end of the boil, please check the original.')); }
+    else { o.Gewuerze_etc.push({ Name: name, Menge: mm.Menge, Einheit: mm.Einheit, Kochzeit: 0 }); W.push(tx('„','“') + name + tx('“: BeerXML nennt keinen Zeitpunkt. Eingeplant bei Kochende, bitte im Original prüfen.','”: BeerXML gives no time. Scheduled for the end of the boil, please check the original.')); }
   });
   xKids(xKid(r, 'HOPS'), 'HOP').forEach(function (h) {
     var name = xTxt(h, 'NAME'), use = xTxt(h, 'USE').toLowerCase(), g = (xNum(h, 'AMOUNT') || 0) * 1000, a = xNum(h, 'ALPHA'), t = xNum(h, 'TIME');
@@ -342,7 +344,7 @@ function beerxmlToMmum(text) {
     var q = amt === null ? { Menge: null, Einheit: '' } : w ? massOut(amt * 1000) : (amt < 1 ? { Menge: r1(amt * 1000, 0), Einheit: 'ml' } : { Menge: r1(amt, 2), Einheit: 'l' });
     if (use === 'boil') o.Gewuerze_etc.push({ Name: name, Menge: q.Menge, Einheit: q.Einheit, Kochzeit: t || 0 });
     else if (use === 'primary' || use === 'secondary' || use === 'bottling') o.WeitereZutatGaerung.push({ Name: name + (use === 'bottling' ? tx(' (beim Abfüllen)',' (at bottling)') : ''), Menge: q.Menge, Einheit: q.Einheit });
-    else W.push('„' + name + '“ (' + (use || tx('ohne Angabe','not specified')) + '): ' + (q.Menge !== null ? q.Menge + ' ' + q.Einheit : '') + tx('. Wird nicht als Schritt angezeigt, bitte selbst einplanen (z. B. Wasseraufbereitung).','. Not shown as a step, please plan it yourself (e.g. water treatment).'));
+    else W.push(tx('„','“') + name + tx('“ (','” (') + (use || tx('ohne Angabe','not specified')) + '): ' + (q.Menge !== null ? q.Menge + ' ' + q.Einheit : '') + tx('. Wird nicht als Schritt angezeigt, bitte selbst einplanen (z. B. Wasseraufbereitung).','. Not shown as a step, please plan it yourself (e.g. water treatment).'));
   });
   var y = xKid(xKid(r, 'YEASTS'), 'YEAST');
   if (y) {
@@ -416,13 +418,13 @@ function beerjsonToMmum(j) {
     var isGrain = (f.type === 'grain' || !f.type) && !SUGARISH.test(name);
     if ((use === 'add_to_mash' || !use) && isGrain) { o.Malze.push({ Name: name, Menge: q.Menge, Einheit: q.Einheit }); if (g) maltKg += g / 1000; }
     else if (use === 'add_to_fermentation' || use === 'add_to_package') o.WeitereZutatGaerung.push({ Name: name + (use === 'add_to_package' ? tx(' (beim Abfüllen)',' (at bottling)') : ''), Menge: q.Menge, Einheit: q.Einheit });
-    else if (use === 'add_to_mash') { o.Malze.push({ Name: name, Menge: q.Menge, Einheit: q.Einheit }); W.push('„' + name + tx('“ kommt laut Rezept in die Maische.','” goes into the mash according to the recipe.')); }
-    else { var d = f.timing ? bjMin(f.timing.duration) : null; o.Gewuerze_etc.push({ Name: name, Menge: q.Menge, Einheit: q.Einheit, Kochzeit: d !== null ? d : 0 }); if (d === null) W.push('„' + name + tx('“: kein Zeitpunkt in der Datei. Eingeplant bei Kochende, bitte im Original prüfen.','”: no time given in the file. Scheduled for the end of the boil, please check the original.')); }
+    else if (use === 'add_to_mash') { o.Malze.push({ Name: name, Menge: q.Menge, Einheit: q.Einheit }); W.push(tx('„','“') + name + tx('“ kommt laut Rezept in die Maische.','” goes into the mash according to the recipe.')); }
+    else { var d = f.timing ? bjMin(f.timing.duration) : null; o.Gewuerze_etc.push({ Name: name, Menge: q.Menge, Einheit: q.Einheit, Kochzeit: d !== null ? d : 0 }); if (d === null) W.push(tx('„','“') + name + tx('“: kein Zeitpunkt in der Datei. Eingeplant bei Kochende, bitte im Original prüfen.','”: no time given in the file. Scheduled for the end of the boil, please check the original.')); }
   });
   (ing.hop_additions || []).forEach(function (h) {
     var tm = h.timing || {}, use = tm.use, g = bjMassG(h.amount), a = h.alpha_acid ? h.alpha_acid.value : null, name = h.name || tx('Hopfen','Hops');
     var d = bjMin(tm.duration); if (d === null) d = bjMin(tm.time);
-    if (use === 'add_to_fermentation' || use === 'add_to_package') { o.Stopfhopfen.push({ Sorte: name, Menge: g !== null ? r1(g, 1) : null }); var dd = bjDays(tm.time); if (dd !== null) W.push(tx('Hopfenstopfen „','Dry hop “') + name + tx('“: laut Datei an Tag ','”: according to the file on day ') + r1(dd, 0) + tx(' der Gärung',' of fermentation') + (tm.duration ? ', ' + r1(bjDays(tm.duration), 0) + ' Tage' : '') + '.'); }
+    if (use === 'add_to_fermentation' || use === 'add_to_package') { o.Stopfhopfen.push({ Sorte: name, Menge: g !== null ? r1(g, 1) : null }); var dd = bjDays(tm.time); if (dd !== null) W.push(tx('Hopfenstopfen „','Dry hop “') + name + tx('“: laut Datei an Tag ','”: according to the file on day ') + r1(dd, 0) + tx(' der Gärung',' of fermentation') + (tm.duration ? ', ' + r1(bjDays(tm.duration), 0) + tx(' Tage',' days') : '') + '.'); }
     else if (use === 'add_to_mash') { o.Hopfenkochen.push({ Sorte: name, Menge: g !== null ? r1(g, 1) : null, Alpha: a, Zeit: 0, Typ: 'Vorderwuerze' }); W.push(tx('Hopfen „','Hop “') + name + tx('“ (add_to_mash) wird als Vorderwürzehopfen eingeplant. Bitte im Original prüfen.','” (add_to_mash) is scheduled as a first wort hop. Please check the original.')); }
     else o.Hopfenkochen.push({ Sorte: name, Menge: g !== null ? r1(g, 1) : null, Alpha: a, Zeit: d !== null ? d : 0, Typ: 'Standard' });
   });
@@ -430,7 +432,7 @@ function beerjsonToMmum(j) {
     var tm = m.timing || {}, use = tm.use, q = bjAmount(m.amount), name = m.name || 'Zutat', d = bjMin(tm.duration);
     if (use === 'add_to_boil') o.Gewuerze_etc.push({ Name: name, Menge: q.Menge, Einheit: q.Einheit, Kochzeit: d !== null ? d : 0 });
     else if (use === 'add_to_fermentation' || use === 'add_to_package') o.WeitereZutatGaerung.push({ Name: name + (use === 'add_to_package' ? tx(' (beim Abfüllen)',' (at bottling)') : ''), Menge: q.Menge, Einheit: q.Einheit });
-    else W.push('„' + name + '“ (' + (use || tx('ohne Angabe','not specified')) + '): ' + (q.Menge !== null ? q.Menge + ' ' + q.Einheit : '') + tx('. Wird nicht als Schritt angezeigt, bitte selbst einplanen (z. B. Wasseraufbereitung).','. Not shown as a step, please plan it yourself (e.g. water treatment).'));
+    else W.push(tx('„','“') + name + tx('“ (','” (') + (use || tx('ohne Angabe','not specified')) + '): ' + (q.Menge !== null ? q.Menge + ' ' + q.Einheit : '') + tx('. Wird nicht als Schritt angezeigt, bitte selbst einplanen (z. B. Wasseraufbereitung).','. Not shown as a step, please plan it yourself (e.g. water treatment).'));
   });
   var c = (ing.culture_additions || [])[0];
   if (c) {
@@ -625,8 +627,8 @@ function buildSteps(R) {
       var dn = tx('Dekoktion ','Decoction ') + decNo;
       var hold = d.tempIs !== null ? d.tempIs : curT;
       lastStepOfEvent = add({ phase: 'mash', title: dn + tx(': Teilmaische ziehen',': pull the decoction'), temp: T(hold, tx('Hauptmaische halten (Einkochtopf)','Hold main mash (brew kettle)'), 'hold'), stir: 'on',
-        do: tx('Entnimm ','Remove ') + fmtL(d.volume) + (d.form ? ' ' + d.form : tx(' Teilmaische',' of decoction mash')) + tx(' aus dem Einkochtopf in den zweiten Topf. Die Hauptmaische bleibt bei ',' from the brew kettle into the second pot. The main mash stays at ') + fmtT(hold) + tx(', Rührwerk an.',', stirrer on.'),
-        items: [{ label: tx('Teilmaische','Decoction'), value: fmtL(d.volume) + (d.form ? ' (' + d.form + ')' : '') }],
+        do: tx('Entnimm ','Remove ') + fmtL(d.volume) + (d.form ? ' ' + formName(d.form) : tx(' Teilmaische',' of decoction mash')) + tx(' aus dem Einkochtopf in den zweiten Topf. Die Hauptmaische bleibt bei ',' from the brew kettle into the second pot. The main mash stays at ') + fmtT(hold) + tx(', Rührwerk an.',', stirrer on.'),
+        items: [{ label: tx('Teilmaische','Decoction'), value: fmtL(d.volume) + (d.form ? ' (' + formName(d.form) + ')' : '') }],
         info: [tx('Dickmaische: vor allem Malz mit wenig Flüssigkeit schöpfen. Dünnmaische: vor allem Flüssigkeit.','Thick mash: scoop mainly grain with little liquid. Thin mash: mainly liquid.')] });
       if (d.partTemp !== null && d.partRestTime > 0) {
         add({ phase: 'mash', title: dn + tx(': Teilmaische auf ',': heat decoction to ') + fmtT(d.partTemp), temp: T(d.partTemp, tx('Teilmaische (zweiter Topf)','Decoction (second pot)'), 'heat'), stir: 'on',
