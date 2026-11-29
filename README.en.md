@@ -41,15 +41,15 @@ There are two variants. Both run on laptops, tablets and phones, can be added to
 
 Units are metric (°P, litres, kg, g/l, EBC).
 
-**Edit recipe** with continuously recalculated values (German interface shown):
+**Edit recipe** with continuously recalculated values, here the mash schedule with protein rest, infusion of boiling water and saccharification rest (German interface shown):
 
 <img src="docs/screenshots/plus-1-rezept-bearbeiten.png" alt="Sudhelfer Plus: edit recipe" width="800">
 
-**Design the label:**
+**Design the label:** image (logo, hop cone or none) and a slider for every text
 
 <img src="docs/screenshots/plus-2-etikett-gestalten.png" alt="Sudhelfer Plus: label design" width="800">
 
-**English interface** in brew mode:
+**English interface** in brew mode, here an infusion step:
 
 <img src="docs/screenshots/plus-3-english-brew-mode.png" alt="Sudhelfer Plus: English interface" width="800">
 

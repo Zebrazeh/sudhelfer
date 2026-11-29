@@ -26,18 +26,18 @@ Es gibt zwei Varianten. Beide laufen auf Laptop, Tablet und Handy, lassen sich a
 - **Abhängigkeiten:** Die Ausschlagwürze folgt der Wasserbilanz (Hauptguss + Nachguss − Treberverlust − Verdampfung). Menge und Sudhausausbeute stellst du an einer Stelle in der Übersicht ein, das ganze Rezept wird umgerechnet.
 - **Alphasäure:** Hat dein Hopfen einen anderen Alphasäurewert als im Rezept, passt die App die Grammzahl an, die Bittere bleibt gleich.
 - **Rezept speichern:** als JSON-Datei, die sich wieder laden lässt. Das Original lässt sich wiederherstellen.
-- **Etikett gestalten:** eigenes Logo, Hopfendolde oder kein Bild, Farbvorlagen und freie Farben, Schriftart, ein Schieberegler für jeden Text (Kopfzeile, Name, Sorte, Alkohol, Kennzahlen, Datum und Brauer), acht Rahmen, Etikettgröße und Anzahl auf dem A4-Bogen.
+- **Etikett gestalten:** Bild (Logo, Hopfendolde oder keins) und ein Schieberegler für jeden Text eigenes Logo, Hopfendolde oder kein Bild, Farbvorlagen und freie Farben, Schriftart, ein Schieberegler für jeden Text (Kopfzeile, Name, Sorte, Alkohol, Kennzahlen, Datum und Brauer), acht Rahmen, Etikettgröße und Anzahl auf dem A4-Bogen.
 - **Sonstiges:** Brauvorgang jederzeit abbrechen (Klick auf „Sudhelfer“ oben links), Warnung bei heiß gemessener Stammwürze, Prüfung unplausibler Rezeptwerte.
 
-**Rezept bearbeiten** mit laufend neu berechneten Werten:
+**Rezept bearbeiten** mit laufend neu berechneten Werten, hier der Maischplan mit Eiweißrast, Zubrühen und Verzuckerungsrast:
 
 <img src="docs/screenshots/plus-1-rezept-bearbeiten.png" alt="Sudhelfer Plus: Rezept bearbeiten" width="800">
 
-**Etikett gestalten:**
+**Etikett gestalten:** Bild (Logo, Hopfendolde oder keins) und ein Schieberegler für jeden Text
 
 <img src="docs/screenshots/plus-2-etikett-gestalten.png" alt="Sudhelfer Plus: Etikett gestalten" width="800">
 
-**Englische Oberfläche** im Brau-Modus:
+**Englische Oberfläche** im Brau-Modus, hier ein Zubrüh-Schritt:
 
 <img src="docs/screenshots/plus-3-english-brew-mode.png" alt="Sudhelfer Plus: englische Oberfläche" width="800">
 
