@@ -83,12 +83,13 @@ h1, h2, h3 { font-family: var(--font-display); font-stretch: condensed; font-wei
 .erow input::-webkit-outer-spin-button, .erow input::-webkit-inner-spin-button, .egrid input::-webkit-outer-spin-button, .egrid input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .estats .stat small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ebar .btn { flex: 1 1 150px; justify-content: center; }
-@media (max-width: 600px) { .erow label { flex: 1 1 96px; } .erow label.n { flex: 1 1 100%; } .erow label.s { flex: 1 1 110px; } }
+@media (max-width: 600px) { .erow.dec label.s { flex: 1 1 140px; } .erow label { flex: 1 1 96px; } .erow label.n { flex: 1 1 100%; } .erow label.s { flex: 1 1 110px; } }
 .erow input, .erow select, .egrid input { min-height: 44px; padding: 6px 10px; border: 2px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 1rem; font-weight: 700; color: var(--ink); width: 100%; min-width: 0; }
 .erow input:disabled { opacity: .35; }
 .edel { flex: none; width: 44px; height: 44px; border: 2px solid var(--line); border-radius: 8px; background: transparent; cursor: pointer; font-size: 1.1rem; font-weight: 700; color: var(--boil); }
 .edel:hover { border-color: var(--boil); }
 .eadd { align-self: flex-start; min-height: 44px; }
+.erow.dec .erno { flex-basis: 100%; } .erow.dec label.s { flex: 0 0 160px; }
 .erno { flex: 1 1 200px; font-weight: 800; align-self: center; display: flex; flex-direction: column; } .erno small { font-weight: 400; color: var(--muted); }
 .enote { flex-basis: 100%; font-size: .9rem; font-weight: 700; color: var(--ok); }
 .echk { display: flex; gap: 10px; align-items: flex-start; font-weight: 700; cursor: pointer; }
@@ -10512,6 +10513,30 @@ function hopType(t) {
 }
 
 /* ---------- Parser ---------- */
+/* ---------- Maischplan: Hilfen ---------- */
+function isInfuseForm(f) { return /kochend|boiling|^wasser$|^water$|zubr(ü|ue)h/i.test(String(f || '')); }
+/* Wassertemperatur zum Einmaischen (Einmaischformel, metrisch): Tw = Tr + 0,41 / (L/kg) × (Tr − Tmalz) */
+function strikeTemp(rest, waterL, kg, grainT) {
+  if (rest === null || rest === undefined) return null;
+  var r = waterL > 0 && kg > 0 ? waterL / kg : 3;
+  var t = rest + 0.41 / r * (rest - (grainT === undefined ? 18 : grainT));
+  return Math.round(t * 2) / 2;
+}
+/* Zubrühwasser gesamt (L) */
+function infuseL(R) { return (R.decoctions || []).reduce(function (s, d) { return s + (d.kind === 'infuse' && d.volume > 0 ? d.volume : 0); }, 0); }
+/* Maischschritte in Brau-Reihenfolge: Rasten bleiben in der Reihenfolge des Rezepts (auch wenn die Temperatur einmal fällt),
+   Zubrühen und Dekoktionen ebenso. Beide Listen werden nach Zieltemperatur ineinander gefügt: Ein Zubrüh- oder Dekoktionsschritt
+   kommt vor die nächste Rast, die nicht kälter ist als sein Ziel. */
+function mashEvents(R) {
+  var rs = (R.rests || []).slice(), ds = (R.decoctions || []).slice(), ev = [];
+  var dT = function (d) { return d.tempResult !== null && d.tempResult !== undefined ? d.tempResult : 1e9; };
+  while (rs.length || ds.length) {
+    if (ds.length && (!rs.length || dT(ds[0]) <= rs[0].temp)) { var d = ds.shift(); ev.push({ kind: d.kind === 'infuse' ? 'infuse' : 'dec', d: d, T: dT(d) }); }
+    else { var r = rs.shift(); ev.push({ kind: 'rest', r: r, T: r.temp }); }
+  }
+  return ev;
+}
+
 function parseMMuM(raw) {
   var j = raw;
   if (typeof raw === 'string') {
@@ -10571,6 +10596,16 @@ function parseMMuM(raw) {
     });
     Object.keys(groups).sort(function (a, b) { return a - b; }).forEach(function (g) { pushDec(groups[g]); });
   }
+  /* MMuM-Dekoktionsform (auch kleiner Brauhelfer): Der erste Eintrag ohne Form ist das Einmaischen (Wassermenge, Wassertemperatur,
+     resultierende Maischetemperatur, Rast). Form „Kochendes Wasser“ = Zubrühen, sonst Teilmaische (Dekoktion). */
+  R.mashWaterTotal = pos(j.Einmaisch_Zubruehwasser_gesamt !== undefined ? j.Einmaisch_Zubruehwasser_gesamt : j.Dekoktion_Einmaisch_Zubruehwasser_gesamt);
+  if (R.decoctions.length && !R.decoctions[0].form && (R.decoctions[0].tempIs !== null || R.mainWater === null)) {
+    var d0 = R.decoctions.shift();
+    if (R.mainWater === null) R.mainWater = d0.volume;
+    if (R.mashInTemp === null && d0.tempIs !== null) R.mashInTemp = d0.tempIs;
+    if (d0.tempResult !== null) R.rests.unshift({ temp: d0.tempResult, time: d0.restTime || 0 });
+  }
+  R.decoctions.forEach(function (d) { d.kind = isInfuseForm(d.form) ? 'infuse' : 'decoct'; });
   // Hopfen
   if (Array.isArray(j.Hopfenkochen)) {
     j.Hopfenkochen.forEach(function (h) {
@@ -10627,10 +10662,19 @@ function parseMMuM(raw) {
   if (R.batchL === null) R.warnings.push(tx('Das Rezept nennt keine Ausschlagwürze (im Export steht 0). Alle Mengen gelten wie im Rezept, Umrechnen ist nicht möglich.','The recipe does not state a batch volume (the export says 0). All quantities apply as in the recipe; scaling is not possible.'));
   if (R.mainWater === null) R.warnings.push(tx('Hauptguss fehlt im Rezept.','Strike water is missing in the recipe.'));
   if (R.spargeWater === null) R.warnings.push(tx('Nachguss fehlt im Rezept.','Sparge water is missing in the recipe.'));
+  var r0 = R.rests.length ? R.rests[0].temp : null, sT = r0 !== null ? strikeTemp(r0, R.mainWater, maltTotalKg(R)) : null;
+  var sTxt = tx(' Berechnet aus der Wassermenge je kg Malz und 18 °C Malztemperatur. Nach dem Einmaischen die Temperatur messen und nachregeln.',' Calculated from the water per kg of malt and a malt temperature of 18 °C. Measure the temperature after mashing in and adjust.');
   if (R.mashInTemp === null) {
-    if (R.rests.length) { R.mashInTemp = R.rests[0].temp; R.warnings.push(tx('Einmaischtemperatur fehlt – es wird die Temperatur der 1. Rast (','Mash-in temperature is missing – the temperature of the 1st rest (') + fmtT(R.mashInTemp) + ') verwendet.'); }
+    if (sT !== null) { R.mashInTemp = sT; R.warnings.push(tx('Die Wassertemperatur zum Einmaischen fehlt. Die App erhitzt das Wasser auf ','The water temperature for mashing in is missing. The app heats the water to ') + fmtT(sT) + tx(', damit die Maische ',' so that the mash reaches ') + fmtT(r0) + tx(' erreicht.','.') + sTxt); }
+    else if (r0 !== null) { R.mashInTemp = r0; R.warnings.push(tx('Einmaischtemperatur fehlt – es wird die Temperatur der 1. Rast (','Mash-in temperature is missing – the temperature of the 1st rest (') + fmtT(R.mashInTemp) + tx(') verwendet.',') is used.')); }
     else R.warnings.push(tx('Einmaischtemperatur fehlt im Rezept.','Mash-in temperature is missing in the recipe.'));
+  } else if (sT !== null && R.mashInTemp <= r0 + 0.2 && R.rests[0].time > 0) {
+    R.warnings.push(tx('Die Einmaischtemperatur im Rezept (','The mash-in temperature in the recipe (') + fmtT(R.mashInTemp) + tx(') ist so hoch wie die erste Rast. Gemeint ist dann die Maischetemperatur, nicht die Wassertemperatur (so exportiert z. B. der kleine Brauhelfer). Die App erhitzt das Wasser deshalb auf ',') is the same as the first rest. It then means the mash temperature, not the water temperature (this is how e.g. Kleiner Brauhelfer exports it). The app therefore heats the water to ') + fmtT(sT) + '.' + sTxt);
+    R.mashInTemp = sT;
   }
+  /* Dekoktion oder Zubrühen nur im Text des Autors */
+  if (!R.decoctions.length && /dekoktion|decoction|dickmaische|d(ü|ue)nnmaische|teilmaische|zubr(ü|ue)h/i.test(R.note + ' ' + R.desc))
+    R.warnings.push(tx('Die Beschreibung des Autors erwähnt eine Dekoktion oder Zubrühen, im Maischplan des Rezepts steht aber keine. Die App braut nach dem Maischplan. Lies die Anmerkung des Autors (Menü „Rezept“) und passe den Maischplan bei Bedarf unter „Rezept bearbeiten“ an.','The author\'s description mentions a decoction or a boiling water infusion, but the recipe\'s mash schedule contains none. The app brews according to the mash schedule. Read the author\'s note (menu “Recipe”) and adjust the mash schedule under “Edit recipe” if needed.'));
   if (R.mashOutTemp === null) { R.mashOutTemp = 78; R.warnings.push(tx('Abmaischtemperatur fehlt – es werden 78 °C verwendet.','Mash-out temperature is missing – 78 °C is used.')); }
   if (R.boilTime === null || R.boilTime <= 0) { R.boilTime = 60; R.warnings.push(tx('Kochzeit fehlt – es werden 60 min verwendet.','Boil time is missing – 60 min is used.')); }
   if (!R.rests.length && !R.decoctions.length) R.warnings.push(tx('Das Rezept enthält keine Rasten.','The recipe contains no rests.'));
@@ -10731,7 +10775,7 @@ function beerxmlToMmum(text) {
   if (recs.length > 1) W.push(tx('Die Datei enthält ','The file contains ') + recs.length + tx(' Rezepte. Übernommen wurde das erste: „',' recipes. The first one was imported: “') + xTxt(recs[0], 'NAME') + '“.');
   var r = recs[0];
   var o = { Rezeptquelle: 'BeerXML-Datei', ExportVersion: 'BeerXML 1.0', Name: xTxt(r, 'NAME'), Datum: xTxt(r, 'DATE'), Sorte: xTxt(xKid(r, 'STYLE'), 'NAME'), Autor: xTxt(r, 'BREWER'),
-    Malze: [], Rasten: [], Hopfenkochen: [], Gewuerze_etc: [], Stopfhopfen: [], WeitereZutatGaerung: [] };
+    Malze: [], Rasten: [], Dekoktionen: [], Hopfenkochen: [], Gewuerze_etc: [], Stopfhopfen: [], WeitereZutatGaerung: [] };
   var type = xTxt(r, 'TYPE').toLowerCase();
   if (type && type.indexOf('all grain') < 0) W.push(tx('Rezepttyp „','Recipe type “') + xTxt(r, 'TYPE') + tx('“: Die App ist für Rezepte mit Maischen ausgelegt. Extrakt-Anteile prüfen.','”: the app is designed for all-grain recipes with a mash. Check the extract portions.'));
   var batch = xNum(r, 'BATCH_SIZE'), boilSize = xNum(r, 'BOIL_SIZE');
@@ -10778,16 +10822,23 @@ function beerxmlToMmum(text) {
   steps.forEach(function (s, i) {
     var st = (xTxt(s, 'TYPE') || '').toLowerCase(), temp = xNum(s, 'STEP_TEMP'), time = xNum(s, 'STEP_TIME') || 0, inf = xNum(s, 'INFUSE_AMOUNT');
     if (i === 0) { o.Hauptguss = inf; var it = tempStrC(xTxt(s, 'INFUSE_TEMP')); o.Einmaischtemperatur = it ? r1(it, 0) : null; }
-    else if (st === 'infusion' && inf) W.push(tx('Rast „','Rest “') + xTxt(s, 'NAME') + tx('“: Das Original gibt ','”: the original adds ') + r1(inf, 1) + tx(' L heißes Wasser zu. Die App heizt stattdessen auf ',' L of hot water. The app heats to ') + r1(temp, 0) + ' °C.');
+    else if (st === 'infusion' && inf) {
+      /* weitere Infusion mit Wassermenge = Zubrühen */
+      var itx = tempStrC(xTxt(s, 'INFUSE_TEMP'));
+      o.Dekoktionen.push({ Volumen: r1(inf, 1), Form: 'Kochendes Wasser', Temperatur_ist: itx ? r1(itx, 0) : null, Temperatur_resultierend: temp !== null ? r1(temp, 1) : null, Rastzeit: time });
+      if (itx && itx < 90) W.push(tx('Rast „','Rest “') + xTxt(s, 'NAME') + tx('“: Das Original gibt Wasser mit ','”: the original adds water at ') + r1(itx, 0) + tx(' °C zu. Die App plant kochendes Wasser ein; die Zieltemperatur bleibt gleich, also langsam zugeben und nachregeln.',' °C. The app plans boiling water; the target temperature stays the same, so add it slowly and adjust.'));
+      return;
+    }
     if (st === 'decoction') W.push(tx('Rast „','Rest “') + xTxt(s, 'NAME') + tx('“ ist im Original eine Dekoktion. BeerXML beschreibt die Teilmaische nicht, die App plant eine normale Rast.','” is a decoction in the original. BeerXML does not describe the decoction, so the app plans a normal rest.'));
     if (temp !== null) o.Rasten.push({ Temperatur: r1(temp, 1), Zeit: time });
   });
   if (o.Rasten.length) { var last = o.Rasten[o.Rasten.length - 1]; if (last.Temperatur >= 75) o.Abmaischtemperatur = last.Temperatur; }
-  if (o.Einmaischtemperatur === null && o.Rasten.length) W.push(tx('Die Einmaischtemperatur fehlt in der Datei. Erhitze das Wasser etwa 3–5 °C über die erste Rast.','The mash-in temperature is missing in the file. Heat the water to about 3–5 °C above the first rest.'));
+  var infW = o.Dekoktionen.reduce(function (a, d) { return a + (d.Volumen || 0); }, 0);
+  if (!o.Dekoktionen.length) delete o.Dekoktionen;
   if (o.Hauptguss && boilSize) {
-    var ng = boilSize - o.Hauptguss + maltKg * 1.0;
+    var ng = boilSize - o.Hauptguss - infW + maltKg * 1.0;
     o.Nachguss = ng > 0 ? r1(ng, 1) : null;
-    W.push(tx('Nachguss geschätzt aus Pfannevollwürze (','Sparge water estimated from the pre-boil volume (') + r1(boilSize, 1) + tx(' L) − Hauptguss + 1 L je kg Malz Treberverlust. Mit deiner Anlage abgleichen.',' L) − strike water + 1 L per kg of malt absorbed by the grain. Check against your own equipment.'));
+    W.push(tx('Nachguss geschätzt aus Pfannevollwürze (','Sparge water estimated from the pre-boil volume (') + r1(boilSize, 1) + tx(' L) − Hauptguss',' L) − strike water') + (infW ? tx(' − Zubrühwasser',' − infusion water') : '') + tx(' + 1 L je kg Malz Treberverlust. Mit deiner Anlage abgleichen.',' + 1 L per kg of malt absorbed by the grain. Check against your own equipment.'));
   }
   return { obj: o, warnings: W, format: 'BeerXML' };
 }
@@ -10813,7 +10864,7 @@ function beerjsonToMmum(j) {
   if (recs.length > 1) W.push(tx('Die Datei enthält ','The file contains ') + recs.length + tx(' Rezepte. Übernommen wurde das erste: „',' recipes. The first one was imported: “') + recs[0].name + '“.');
   var r = recs[0], ing = r.ingredients || {};
   var o = { Rezeptquelle: 'BeerJSON-Datei', ExportVersion: 'BeerJSON ' + (j.beerjson.version || '1.0'), Name: r.name || '', Datum: r.created || '', Sorte: (r.style && r.style.name) || '', Autor: r.author || '',
-    Malze: [], Rasten: [], Hopfenkochen: [], Gewuerze_etc: [], Stopfhopfen: [], WeitereZutatGaerung: [] };
+    Malze: [], Rasten: [], Dekoktionen: [], Hopfenkochen: [], Gewuerze_etc: [], Stopfhopfen: [], WeitereZutatGaerung: [] };
   if (r.type && r.type !== 'all grain') W.push(tx('Rezepttyp „','Recipe type “') + r.type + tx('“: Die App ist für Rezepte mit Maischen ausgelegt. Extrakt-Anteile prüfen.','”: the app is designed for all-grain recipes with a mash. Check the extract portions.'));
   var batch = bjVolL(r.batch_size); o.Ausschlagwuerze = batch !== null ? r1(batch, 1) : null;
   if (batch !== null) W.push(tx('BeerJSON nennt die Chargengröße (meist Menge im Gärbehälter). Sie wird als Ausschlagwürze verwendet.','BeerJSON states the batch size (usually the volume in the fermenter). It is used as the batch volume here.'));
@@ -10862,15 +10913,21 @@ function beerjsonToMmum(j) {
     if (ty === 'sparge') { if (amt) sparge += amt; return; }
     if (ty === 'drain mash tun') return;
     if (first) { o.Hauptguss = amt !== null ? r1(amt, 1) : null; var it = bjTempC(s.infuse_temperature); o.Einmaischtemperatur = it !== null ? r1(it, 0) : null; first = false; }
-    else if (ty === 'infusion' && amt) W.push(tx('Rast „','Rest “') + (s.name || '') + tx('“: Das Original gibt ','”: the original adds ') + r1(amt, 1) + tx(' L heißes Wasser zu. Die App heizt stattdessen auf ',' L of hot water. The app heats to ') + r1(temp, 0) + ' °C.');
+    else if (ty === 'infusion' && amt) {
+      var itj = bjTempC(s.infuse_temperature);
+      o.Dekoktionen.push({ Volumen: r1(amt, 1), Form: 'Kochendes Wasser', Temperatur_ist: itj !== null ? r1(itj, 0) : null, Temperatur_resultierend: temp !== null ? r1(temp, 1) : null, Rastzeit: time });
+      if (itj !== null && itj < 90) W.push(tx('Rast „','Rest “') + (s.name || '') + tx('“: Das Original gibt Wasser mit ','”: the original adds water at ') + r1(itj, 0) + tx(' °C zu. Die App plant kochendes Wasser ein; die Zieltemperatur bleibt gleich, also langsam zugeben und nachregeln.',' °C. The app plans boiling water; the target temperature stays the same, so add it slowly and adjust.'));
+      return;
+    }
     if (ty === 'decoction') W.push(tx('Rast „','Rest “') + (s.name || '') + tx('“ ist im Original eine Dekoktion. Die Teilmaische wird nicht beschrieben, die App plant eine normale Rast.','” is a decoction in the original. The decoction is not described, so the app plans a normal rest.'));
     if (temp !== null) o.Rasten.push({ Temperatur: r1(temp, 1), Zeit: time });
   });
   if (o.Rasten.length) { var last = o.Rasten[o.Rasten.length - 1]; if (last.Temperatur >= 75) o.Abmaischtemperatur = last.Temperatur; }
-  if (o.Einmaischtemperatur === null && o.Rasten.length) W.push(tx('Die Einmaischtemperatur fehlt in der Datei. Erhitze das Wasser etwa 3–5 °C über die erste Rast.','The mash-in temperature is missing in the file. Heat the water to about 3–5 °C above the first rest.'));
+  var infJ = o.Dekoktionen.reduce(function (a, d) { return a + (d.Volumen || 0); }, 0);
+  if (!o.Dekoktionen.length) delete o.Dekoktionen;
   if (sparge > 0) o.Nachguss = r1(sparge, 1);
   else if (o.Hauptguss && r.boil && r.boil.pre_boil_size) {
-    var pb = bjVolL(r.boil.pre_boil_size), ng = pb - o.Hauptguss + maltKg;
+    var pb = bjVolL(r.boil.pre_boil_size), ng = pb - o.Hauptguss - infJ + maltKg;
     o.Nachguss = ng > 0 ? r1(ng, 1) : null;
     W.push(tx('Nachguss geschätzt aus Pfannevollwürze (','Sparge water estimated from the pre-boil volume (') + r1(pb, 1) + tx(' L) − Hauptguss + 1 L je kg Malz Treberverlust. Mit deiner Anlage abgleichen.',' L) − strike water + 1 L per kg of malt absorbed by the grain. Check against your own equipment.'));
   }
@@ -10964,10 +11021,11 @@ function buildSteps(R) {
     do: tx('Stelle die Geräte bereit, die du für den Brautag brauchst.','Set up the equipment you need for the brew day.'),
     checks: [tx('Einkochtopf sauber, Rührwerk montiert (falls vorhanden)','Brew kettle clean, stirrer fitted (if you have one)'), tx('Thermometer, Jodlösung und weißer Teller bereit','Thermometer, iodine solution and white plate ready'),
       tx('Läuterbottich mit Läuterhexe/Läuterblech bereit, Hahn geschlossen','Lauter tun with lauter helix or false bottom ready, tap closed'), tx('Zweiter Topf oder Wasserkocher für ','Second pot or electric kettle ready for ') + fmtL(R.spargeWater) + tx(' Nachguss bereit',' of sparge water'),
-      tx('Gärbehälter gereinigt, Desinfektionsmittel bereit','Fermenter cleaned, sanitiser ready')] });
+      tx('Gärbehälter gereinigt, Desinfektionsmittel bereit','Fermenter cleaned, sanitiser ready')].concat(infuseL(R) > 0 ? [tx('Wasserkocher oder weiterer Topf für ','Electric kettle or another pot ready for ') + fmtL(infuseL(R)) + tx(' Zubrühwasser (kochend) bereit',' of infusion water (boiling)')] : []) });
   add({ phase: 'prep', title: tx('Hauptguss einfüllen','Fill in the strike water'), temp: T(null, tx('Noch nicht heizen','Do not heat yet'), 'off'), stir: 'off',
     do: tx('Fülle ','Fill ') + fmtL(R.mainWater) + tx(' Wasser (Hauptguss) in den Einkochtopf.',' of water (strike water) into the brew kettle.'),
-    items: [{ label: tx('Hauptguss','Strike water'), value: fmtL(R.mainWater) }] });
+    items: [{ label: tx('Hauptguss','Strike water'), value: fmtL(R.mainWater) }],
+    info: infuseL(R) > 0 ? [tx('Das Zubrühwasser (','The infusion water (') + fmtL(infuseL(R)) + tx(') kommt erst später dazu, nicht jetzt einfüllen.',') is added later, do not fill it in now.')] : [] });
   add({ phase: 'prep', title: tx('Hauptguss auf ','Heat strike water to ') + fmtT(R.mashInTemp) + tx(' erhitzen',''), temp: T(R.mashInTemp, tx('Wasser · Einmaischtemperatur','Water · mash-in temperature'), 'heat'), stir: 'off',
     do: tx('Stelle den Einkochtopf auf ','Set the brew kettle to ') + fmtT(R.mashInTemp) + tx(' und heize den Hauptguss auf. Bestätige, wenn das Wasser ',' and heat the strike water. Confirm when the water is at ') + fmtT(R.mashInTemp) + tx(' hat.','.'),
     info: [tx('Die Einmaischtemperatur bei maischemalzundmehr.de ist die Wassertemperatur. Nach der Malzzugabe fällt die Temperatur um etwa 3–5 °C.','At maischemalzundmehr.de the mash-in temperature is the water temperature. After adding the malt the temperature drops by about 3–5 °C.')] });
@@ -10978,18 +11036,7 @@ function buildSteps(R) {
     items: R.malts.map(function (m) { return { label: tx('Malz','Malt'), value: fmtAmount(m.amount, m.unit) + ' ' + m.name }; }) });
 
   // Maisch-Ereignisse in Reihenfolge (Rast ohne Zeit bei Abmaischtemperatur = Abmaischen, wird unten erzeugt)
-  var events = [];
-  var rests = R.rests.filter(function (r) { return !(r.time <= 0 && r.temp >= mashOut - 0.4); });
-  if (R.decoctions.length) {
-    var firstRes = R.decoctions[0].tempResult !== null ? R.decoctions[0].tempResult : Infinity;
-    var pre = [], post = [];
-    rests.forEach(function (r) { (r.temp < firstRes ? pre : post).push(r); });
-    pre.forEach(function (r) { events.push({ kind: 'rest', r: r }); });
-    R.decoctions.forEach(function (d) { events.push({ kind: 'dec', d: d }); });
-    post.forEach(function (r) { events.push({ kind: 'rest', r: r }); });
-  } else {
-    rests.forEach(function (r) { events.push({ kind: 'rest', r: r }); });
-  }
+  var events = mashEvents(R).filter(function (e) { return !(e.kind === 'rest' && e.r.time <= 0 && e.r.temp >= mashOut - 0.4); });
   var effT = function (e) { return e.kind === 'rest' ? e.r.temp : (e.d.tempResult !== null ? e.d.tempResult : 0); };
   var jodEvt = -1;
   events.forEach(function (e, i) { if (effT(e) < 76) jodEvt = i; });
@@ -10997,7 +11044,7 @@ function buildSteps(R) {
   var spargeEvt = Math.max(0, jodEvt - 1);
   var spargeCheck = tx('Parallel: ','Meanwhile: heat ') + fmtL(R.spargeWater) + tx(' Nachguss im zweiten Topf/Wasserkocher auf ',' of sparge water in a second pot or electric kettle to ') + fmtT(spargeT) + tx(' erhitzen und warm halten',' and keep it warm');
   var curT = R.mashInTemp;
-  var restNo = 0, decNo = 0, lastRestStep = null, jodRestStep = null;
+  var restNo = 0, decNo = 0, infNo = 0, lastRestStep = null, jodRestStep = null;
 
   events.forEach(function (e, i) {
     var lastStepOfEvent = null;
@@ -11019,6 +11066,26 @@ function buildSteps(R) {
         lastRestStep = lastStepOfEvent;
       }
       curT = r.temp;
+    } else if (e.kind === 'infuse') {
+      var di = e.d; infNo++;
+      var inn = tx('Zubrühen ','Infusion ') + infNo, tgt = di.tempResult;
+      var prevStep = S[S.length - 1];
+      if (prevStep && prevStep.phase === 'mash') prevStep.checks.push(tx('Parallel: ','Meanwhile: bring ') + fmtL(di.volume) + tx(' Wasser im Wasserkocher oder einem weiteren Topf zum Kochen bringen (für ',' of water to the boil in an electric kettle or another pot (for ') + inn + ')');
+      lastStepOfEvent = add({ phase: 'mash', title: inn + tx(': ',': add ') + fmtL(di.volume) + tx(' kochendes Wasser zugeben',' of boiling water'), temp: T(tgt, tx('Maische · Ziel nach dem Zubrühen','Mash · target after the infusion'), 'hold'), stir: 'on',
+        do: tx('Gieße ','Slowly pour ') + fmtL(di.volume) + tx(' kochendes Wasser langsam unter ständigem Rühren in die Maische. Ziel: ',' of boiling water into the mash while stirring constantly. Target: ') + fmtT(tgt) +
+          tx('. Stelle den Einkochtopf auf ','. Set the brew kettle to ') + fmtT(tgt) + tx(' und miss nach dem Umrühren. Zu kalt: nachheizen. Zu warm: ohne Deckel rühren, bis ',' and measure after stirring. Too cold: heat. Too warm: stir with the lid off until ') + fmtT(tgt) + tx(' erreicht sind. Bestätige bei ',' is reached. Confirm at ') + fmtT(tgt) + '.',
+        items: [{ label: tx('Zubrühwasser','Infusion water'), value: fmtL(di.volume) + tx(', kochend',', boiling') }],
+        checks: [tx('Wasser kocht','Water is boiling')],
+        info: [tx('Vorsicht beim Eingießen: kochendes Wasser spritzt. Langsam gießen, damit die Maische nicht stellenweise zu heiß wird.','Take care when pouring: boiling water splashes. Pour slowly so the mash does not get too hot in places.'),
+          tx('Zubrühen erhöht die Wassermenge in der Maische. Die Mengen sind im Rezept bereits eingerechnet.','The infusion adds water to the mash. The amounts are already included in the recipe.')] });
+      if (di.restTime > 0) {
+        lastStepOfEvent = add({ phase: 'mash', title: inn + tx(': Rast ',': rest ') + fmtT(tgt) + ' · ' + fmtNum(di.restTime, 1) + ' min', sub: restName(tgt),
+          temp: T(tgt, tx('Maische halten','Hold mash'), 'hold'), stir: 'on',
+          do: tx('Halte die Maische ','Hold the mash for ') + fmtNum(di.restTime, 1) + tx(' Minuten auf ',' minutes at ') + fmtT(tgt) + tx('. Rührwerk laufen lassen (von Hand: alle 5 Minuten umrühren).','. Leave the stirrer running (by hand: stir every 5 minutes).'),
+          timer: { kind: 'rest', minutes: di.restTime, label: inn + tx(' Rast',' rest') } });
+        lastRestStep = lastStepOfEvent;
+      }
+      if (tgt !== null) curT = tgt;
     } else {
       var d = e.d; decNo++;
       var dn = tx('Dekoktion ','Decoction ') + decNo;
@@ -11278,17 +11345,17 @@ function mashProfile(R, rate) {
   pts.push([0, T0]);
   function goTo(temp) { if (Math.abs(temp - T0) < 0.1) return; var dt = Math.abs(temp - T0) / rate; t += dt; T0 = temp; pts.push([t, T0]); }
   function hold(min, label) { if (min <= 0) return; segs.push({ t0: t, t1: t + min, temp: T0, label: label }); t += min; pts.push([t, T0]); }
-  var evs = [];
-  if (R.decoctions.length) {
-    var fr = R.decoctions[0].tempResult !== null ? R.decoctions[0].tempResult : Infinity;
-    R.rests.filter(function (r) { return r.temp < fr; }).forEach(function (r) { evs.push({ k: 'r', r: r }); });
-    R.decoctions.forEach(function (d) { evs.push({ k: 'd', d: d }); });
-    R.rests.filter(function (r) { return r.temp >= fr; }).forEach(function (r) { evs.push({ k: 'r', r: r }); });
-  } else R.rests.forEach(function (r) { evs.push({ k: 'r', r: r }); });
+  var evs = mashEvents(R).map(function (e) { return e.kind === 'rest' ? { k: 'r', r: e.r } : { k: e.kind === 'infuse' ? 'i' : 'd', d: e.d }; });
   var rn = 0;
   evs = evs.filter(function (e) { return !(e.k === 'r' && e.r.time <= 0 && e.r.temp >= R.mashOutTemp - 0.4); });
   evs.forEach(function (e) {
     if (e.k === 'r') { rn++; goTo(e.r.temp); hold(e.r.time, tx('Rast ','Rest ') + rn + ' · ' + restName(e.r.temp)); }
+    else if (e.k === 'i') {
+      var di = e.d;
+      segs.push({ t0: t, t1: t + 3, temp: T0, label: tx('Zubrühen: ','Infusion: ') + fmtL(di.volume) + tx(' kochendes Wasser',' boiling water'), inf: true }); t += 3; pts.push([t, T0]);
+      if (di.tempResult !== null) { T0 = di.tempResult; pts.push([t, T0]); }
+      hold(di.restTime, tx('Rast nach Zubrühen','Rest after infusion'));
+    }
     else {
       var d = e.d; var dur = (d.partRestTime || 0) + (d.partBoilTime || 0) + 15;
       segs.push({ t0: t, t1: t + dur, temp: T0, label: tx('Dekoktion (Teilmaische)','Decoction'), dec: true }); t += dur; pts.push([t, T0]);
@@ -11322,6 +11389,20 @@ function toV2(R, edited) {
     Anmerkung_Autor: R.note || ''
   };
   if (!o.Dekoktionen.length) delete o.Dekoktionen;
+  else {
+    /* Mit Zubrühen oder Dekoktion: MMuM-Dekoktionsform, so lesen es auch maischemalzundmehr.de und der kleine Brauhelfer.
+       Erster Eintrag = Einmaischen. Weitere beheizte Rasten stehen zusätzlich in „Rasten“ (MMuM selbst kennt sie in dieser Form nicht). */
+    var r0 = R.rests[0] || null;
+    o.Maischform = 'dekoktion';
+    o.Einmaisch_Zubruehwasser_gesamt = r4((R.mainWater || 0) + infuseL(R));
+    o.Dekoktionen = [{ Volumen: r4(R.mainWater) || 0, Temperatur_ist: R.mashInTemp, Temperatur_resultierend: r0 ? r0.temp : R.mashInTemp, Rastzeit: r0 ? r0.time : 0 }].concat(R.decoctions.map(function (d) {
+      if (d.kind === 'infuse') return { Volumen: r4(d.volume), Form: 'Kochendes Wasser', Teilmaische_Kochzeit: 0, Temperatur_resultierend: d.tempResult, Rastzeit: d.restTime };
+      return { Volumen: r4(d.volume), Form: d.form || 'Dickmaische', Teilmaische_Rastzeit: d.partRestTime, Teilmaische_Temperatur: d.partTemp, Teilmaische_Kochzeit: d.partBoilTime, Temperatur_resultierend: d.tempResult, Rastzeit: d.restTime };
+    }));
+    o.Rasten = R.rests.slice(1).map(function (r) { return { Temperatur: r.temp, Zeit: r.time }; });
+    if (!o.Rasten.length) delete o.Rasten;
+    delete o.Hauptguss; delete o.Einmaischtemperatur;
+  }
   if (R.format && R.format !== 'maischemalzundmehr.de') o.Sudhelfer_Format = R.format;
   if (edited || R.edited) o.Sudhelfer_Bearbeitet = true;
   return o;
@@ -11408,13 +11489,13 @@ function recipeStats(R, cal) {
 function waterBalance(R0) {
   var g = maltTotalKg(R0);
   if (!(R0.mainWater > 0) || !(R0.spargeWater >= 0) || R0.spargeWater === null || !(R0.batchL > 0)) return null;
-  var loss = R0.mainWater + R0.spargeWater - R0.batchL, a = 0.9;
+  var loss = R0.mainWater + infuseL(R0) + R0.spargeWater - R0.batchL, a = 0.9;
   if (loss < a * g) a = g > 0 ? Math.max(0, loss / g) : 0;
   return { a: a, evap: loss - a * g, boil0: R0.boilTime || 60, loss: loss };
 }
 function wbLoss(R, wb) { return wb.a * maltTotalKg(R) + wb.evap * ((R.boilTime || wb.boil0) / wb.boil0); }
-function batchFromWater(R, wb) { return (R.mainWater || 0) + (R.spargeWater || 0) - wbLoss(R, wb); }
-function spargeForBatch(R, wb, batchL) { return Math.max(0, batchL + wbLoss(R, wb) - (R.mainWater || 0)); }
+function batchFromWater(R, wb) { return (R.mainWater || 0) + infuseL(R) + (R.spargeWater || 0) - wbLoss(R, wb); }
+function spargeForBatch(R, wb, batchL) { return Math.max(0, batchL + wbLoss(R, wb) - (R.mainWater || 0) - infuseL(R)); }
 
 /* Neue Hopfenmenge bei anderem Alphasäuregehalt, gleiche Bittere: Menge × Alpha alt / Alpha neu */
 function hopForAlpha(amount, alphaOld, alphaNew) {
@@ -11423,7 +11504,7 @@ function hopForAlpha(amount, alphaOld, alphaNew) {
   return g < 20 ? Math.round(g * 10) / 10 : Math.round(g);
 }
 
-if (typeof module !== 'undefined') module.exports = { waterBalance: waterBalance, batchFromWater: batchFromWater, spargeForBatch: spargeForBatch, toV2: toV2, guessMaltEBC: guessMaltEBC, calibrate: calibrate, recipeStats: recipeStats, rawStats: rawStats, hopForAlpha: hopForAlpha, extractKg: extractKg, ogFromExtract: ogFromExtract, xmlParse: xmlParse, beerxmlToMmum: beerxmlToMmum, beerjsonToMmum: beerjsonToMmum, abvFromGravity: abvFromGravity, primingAbv: primingAbv, apparentAttenuation: apparentAttenuation, residualCO2: residualCO2, carbSugar: carbSugar, maxFermTemp: maxFermTemp, platoToSG: platoToSG, sgToPlato: sgToPlato, hydroCorrect: hydroCorrect, brixToPlato: brixToPlato, ogAdvice: ogAdvice, parseRecipe: parseRecipe, buildSteps: buildSteps, scaleRecipe: scaleRecipe, mashProfile: mashProfile, fmtNum: fmtNum, setLang: setLang, tx: tx, phaseName: phaseName, pitchTemp: pitchTemp, maltTotalKg: maltTotalKg };
+if (typeof module !== 'undefined') module.exports = { mashEvents: mashEvents, infuseL: infuseL, strikeTemp: strikeTemp, waterBalance: waterBalance, batchFromWater: batchFromWater, spargeForBatch: spargeForBatch, toV2: toV2, guessMaltEBC: guessMaltEBC, calibrate: calibrate, recipeStats: recipeStats, rawStats: rawStats, hopForAlpha: hopForAlpha, extractKg: extractKg, ogFromExtract: ogFromExtract, xmlParse: xmlParse, beerxmlToMmum: beerxmlToMmum, beerjsonToMmum: beerjsonToMmum, abvFromGravity: abvFromGravity, primingAbv: primingAbv, apparentAttenuation: apparentAttenuation, residualCO2: residualCO2, carbSugar: carbSugar, maxFermTemp: maxFermTemp, platoToSG: platoToSG, sgToPlato: sgToPlato, hydroCorrect: hydroCorrect, brixToPlato: brixToPlato, ogAdvice: ogAdvice, parseRecipe: parseRecipe, buildSteps: buildSteps, scaleRecipe: scaleRecipe, mashProfile: mashProfile, fmtNum: fmtNum, setLang: setLang, tx: tx, phaseName: phaseName, pitchTemp: pitchTemp, maltTotalKg: maltTotalKg };
 
 </script>
 <script>
@@ -11800,17 +11881,36 @@ function renderEdit() {
     '<div id="estats" class="estats" aria-live="polite">' + edStatsHtml() + '</div></section>';
   h += '<section class="card"><p class="meta">' + tx('Zutaten ändern, entfernen oder hinzufügen. Stammwürze, Alkohol, Bittere und Farbe rechnet die App laufend neu. Grundlage ist das geladene Rezept: Unverändert ergibt es genau seine eigenen Werte.', 'Change, remove or add ingredients. The app continuously recalculates original gravity, alcohol, bitterness and colour. The loaded recipe is the baseline: unchanged, it gives exactly its own values.') + '</p><h3>' + tx('Eckdaten', 'Key figures') + '</h3><div class="egrid">' +
     edIn('name', r.name, N, { cls: 'w2' }) + edIn('style', r.style, tx('Sorte', 'Style'), { cls: 'w2' }) +
-    edIn('mainWater', r.mainWater, tx('Hauptguss L', 'Strike water L'), { num: 1, d: 1 }) + edIn('spargeWater', r.spargeWater, tx('Nachguss L', 'Sparge water L'), { num: 1, d: 1 }) +
+    edIn('mainWater', r.mainWater, infuseL(r) > 0 ? tx('Hauptguss L (ohne Zubrühen)', 'Strike water L (without infusions)') : tx('Hauptguss L', 'Strike water L'), { num: 1, d: 1 }) + edIn('spargeWater', r.spargeWater, tx('Nachguss L', 'Sparge water L'), { num: 1, d: 1 }) +
     edIn('boilTime', r.boilTime, tx('Kochzeit min', 'Boil time min'), { num: 1, d: 0 }) + edIn('attenuation', r.attenuation, tx('Endvergärungsgrad %', 'Attenuation %'), { num: 1, d: 0 }) +
     edIn('carbonation', r.carbonation, tx('Karbonisierung g/l CO₂', 'Carbonation g/l CO₂'), { num: 1, d: 1 }) + edIn('fermTemp', r.fermTemp, tx('Gärtemperatur °C', 'Fermentation temperature °C')) +
     edIn('yeast', r.yeast, tx('Hefe', 'Yeast'), { cls: 'w2' }) + '</div>' +
-    '<p class="meta">' + tx('Die Ausschlagwürze ergibt sich aus der Wasserbilanz: Hauptguss + Nachguss − Treberverlust (rund 0,9 L je kg Malz) − Verdampfung beim Kochen. Änderst du Güsse, Schüttung oder Kochzeit, ändert sie sich mit, und damit Stammwürze, Alkohol, Bittere und Farbe. Die Verluste sind am geladenen Rezept abgeglichen. Um das ganze Rezept auf eine andere Menge oder Sudhausausbeute (', 'The batch volume follows from the water balance: strike water + sparge water − spent grain loss (about 0.9 L per kg of malt) − evaporation during the boil. If you change water, grain bill or boil time, it changes too, and with it original gravity, alcohol, bitterness and colour. The losses are calibrated on the loaded recipe. To convert the whole recipe to a different volume or brewhouse efficiency (') + (r.sha ? fmtNum(r.sha, 1) + ' %' : '–') + tx(') umzurechnen, nimm die Felder in der Übersicht.', '), use the fields in the overview.') + '</p></section>';
-  h += '<section class="card"><h3>' + tx('Maischen (Rasten)', 'Mashing (rests)') + '</h3><div class="egrid">' +
-    edIn('mashInTemp', r.mashInTemp, tx('Einmaischen °C', 'Mash in °C'), { num: 1, d: 1 }) + edIn('mashOutTemp', r.mashOutTemp, tx('Abmaischen °C', 'Mash out °C'), { num: 1, d: 1 }) + '</div>' +
-    r.rests.map(function (x, i) {
-      return '<div class="erow"><div class="erno">' + tx('Rast ', 'Rest ') + (i + 1) + '<small>' + esc(x.temp ? restName(x.temp) : '') + '</small></div>' + edIn('rests.' + i + '.temp', x.temp, tx('Temperatur °C', 'Temperature °C'), { num: 1, d: 1 }) + edIn('rests.' + i + '.time', x.time, tx('Dauer min', 'Duration min'), { num: 1, d: 0 }) + edDel('rests', i) + '</div>';
-    }).join('') + edAdd('rests', tx('Rast', 'Rest')) +
-    '<p class="meta">' + tx('Die Rasten laufen in dieser Reihenfolge ab. Der Maischplan in der Übersicht und die Brauschritte richten sich danach.', 'The rests run in this order. The mash schedule in the overview and the brewing steps follow it.') + (r.decoctions.length ? ' ' + tx('Die Dekoktionsschritte des Rezepts bleiben unverändert.', 'The decoction steps of the recipe stay unchanged.') : '') + '</p></section>';
+    '<p class="meta">' + tx('Die Ausschlagwürze ergibt sich aus der Wasserbilanz: Hauptguss + Zubrühwasser + Nachguss − Treberverlust (rund 0,9 L je kg Malz) − Verdampfung beim Kochen. Änderst du Güsse, Schüttung oder Kochzeit, ändert sie sich mit, und damit Stammwürze, Alkohol, Bittere und Farbe. Die Verluste sind am geladenen Rezept abgeglichen. Um das ganze Rezept auf eine andere Menge oder Sudhausausbeute (', 'The batch volume follows from the water balance: strike water + infusion water + sparge water − spent grain loss (about 0.9 L per kg of malt) − evaporation during the boil. If you change water, grain bill or boil time, it changes too, and with it original gravity, alcohol, bitterness and colour. The losses are calibrated on the loaded recipe. To convert the whole recipe to a different volume or brewhouse efficiency (') + (r.sha ? fmtNum(r.sha, 1) + ' %' : '–') + tx(') umzurechnen, nimm die Felder in der Übersicht.', '), use the fields in the overview.') + '</p></section>';
+  var mev = mashEvents(r), firstRest = true;
+  h += '<section class="card"><h3>' + tx('Maischen', 'Mashing') + '</h3><div class="egrid">' +
+    edIn('mashInTemp', r.mashInTemp, tx('Einmaischen: Wasser °C', 'Mash in: water °C'), { num: 1, d: 1 }) + edIn('mashOutTemp', r.mashOutTemp, tx('Abmaischen °C', 'Mash out °C'), { num: 1, d: 1 }) + '</div>' +
+    mev.map(function (e, k) {
+      var lbl = '<div class="erno">' + (k + 1) + '. ';
+      if (e.kind === 'rest') {
+        var i = r.rests.indexOf(e.r), t0 = firstRest; firstRest = false;
+        return '<div class="erow">' + lbl + (t0 ? tx('Rast nach dem Einmaischen', 'Rest after mashing in') : tx('Aufheizen und rasten', 'Heat and rest')) + '<small>' + esc(e.r.temp ? restName(e.r.temp) : '') + '</small></div>' +
+          edIn('rests.' + i + '.temp', e.r.temp, tx('Temperatur °C', 'Temperature °C'), { num: 1, d: 1 }) + edIn('rests.' + i + '.time', e.r.time, tx('Dauer min', 'Duration min'), { num: 1, d: 0 }) + edDel('rests', i) + '</div>';
+      }
+      var di = r.decoctions.indexOf(e.d), d = e.d;
+      if (e.kind === 'infuse')
+        return '<div class="erow">' + lbl + tx('Zubrühen', 'Infusion') + '<small>' + tx('kochendes Wasser zugeben', 'add boiling water') + (d.tempResult ? ' · ' + esc(restName(d.tempResult)) : '') + '</small></div>' +
+          edIn('decoctions.' + di + '.volume', d.volume, tx('Wasser L', 'Water L'), { num: 1, d: 1 }) + edIn('decoctions.' + di + '.tempResult', d.tempResult, tx('Ziel °C', 'Target °C'), { num: 1, d: 1 }) +
+          edIn('decoctions.' + di + '.restTime', d.restTime, tx('Rast min', 'Rest min'), { num: 1, d: 0 }) + edDel('decoctions', di) + '</div>';
+      var pd = 'decoctions.' + di + '.', thin = /d(ü|ue)nn|thin/i.test(d.form || '');
+      return '<div class="erow dec">' + lbl + tx('Dekoktion', 'Decoction') + '<small>' + tx('Teilmaische ziehen, kochen, zurückgeben', 'pull, boil and return part of the mash') + (d.tempResult ? ' · ' + esc(restName(d.tempResult)) : '') + '</small></div>' +
+        edIn(pd + 'volume', d.volume, tx('Teilmaische L', 'Decoction L'), { num: 1, d: 1 }) +
+        edSel(pd + 'form', thin ? 'Dünnmaische' : 'Dickmaische', tx('Art', 'Type'), [['Dickmaische', tx('Dickmaische', 'Thick mash')], ['Dünnmaische', tx('Dünnmaische', 'Thin mash')]]) +
+        edIn(pd + 'partTemp', d.partTemp, tx('Teilm.-Rast °C', 'Dec. rest °C'), { num: 1, d: 1 }) + edIn(pd + 'partRestTime', d.partRestTime, tx('Teilm.-Rast min', 'Dec. rest min'), { num: 1, d: 0 }) +
+        edIn(pd + 'partBoilTime', d.partBoilTime, tx('Kochen min', 'Boil min'), { num: 1, d: 0 }) +
+        edIn(pd + 'tempResult', d.tempResult, tx('Ziel °C', 'Target °C'), { num: 1, d: 1 }) + edIn(pd + 'restTime', d.restTime, tx('Rast min', 'Rest min'), { num: 1, d: 0 }) +
+        edDel('decoctions', di) + '</div>';
+    }).join('') + '<div class="startbar">' + edAdd('rests', tx('Rast (aufheizen)', 'Rest (heating)')) + edAdd('infuse', tx('Zubrühen', 'Infusion')) + edAdd('decoct', tx('Dekoktion', 'Decoction')) + '</div>' +
+    '<p class="meta">' + tx('Rasten laufen in der eingetragenen Reihenfolge ab, Zubrühen und Dekoktionen ordnet die App nach ihrer Zieltemperatur dazwischen ein. Aufheizen: Der Einkochtopf heizt die Maische auf. Zubrühen: Kochendes Wasser wird zugegeben, das Wasser zählt zur Wasserbilanz und zur Maischemenge. Dekoktion: Ein Teil der Maische wird im zweiten Topf (optional nach einer Rast) gekocht und zurückgegeben; die Teilmaische-Rast leer lassen, wenn es keine gibt. Die Einmaischtemperatur ist die Wassertemperatur. Liegt sie nicht über der ersten Rast, berechnet die App sie beim Übernehmen neu.', 'Rests run in the order entered; the app places infusions and decoctions in between by their target temperature. Heating: the brew kettle heats the mash. Infusion: boiling water is added; the water counts towards the water balance and the mash volume. Decoction: part of the mash is boiled in a second pot (optionally after a rest) and returned; leave the decoction rest empty if there is none. The mash-in temperature is the water temperature. If it is not above the first rest, the app recalculates it when you apply.') + '</p></section>';
   h += '<section class="card"><h3>' + tx('Malz (Schüttung)', 'Malt (grain bill)') + '</h3>' + r.malts.map(function (m, i) {
     return '<div class="erow">' + edIn('malts.' + i + '.name', m.name, N, { cls: 'n' }) + edIn('malts.' + i + '.amount', m.amount, AM, { num: 1, d: 3 }) +
       edSel('malts.' + i + '.unit', (m.unit || 'kg').toLowerCase(), UN, [['kg', 'kg'], ['g', 'g']]) + edIn('malts.' + i + '.ebc', m.ebc, tx('Farbe EBC', 'Colour EBC'), { num: 1, d: 1 }) + edDel('malts', i) + '</div>';
@@ -11878,7 +11978,7 @@ document.addEventListener('change', function (e) {
     if (n > 0) ED.com[path] = n;
     renderEdit(); return;
   }
-  if (x.p[0] === 'rests' && x.key === 'temp') { renderEdit(); return; }
+  if ((x.p[0] === 'rests' && x.key === 'temp') || (x.p[0] === 'decoctions' && x.key === 'tempResult')) { renderEdit(); return; }
   if (x.p[0] === 'malts' && x.key === 'name' && x.o.ebcAuto) { x.o.ebc = guessMaltEBC(x.o.name); renderEdit(); return; }
   if (x.p[0] === 'hops' && x.key === 'alpha') {
     var base = x.o.alphaBase; delete x.o.alphaBase;
@@ -11891,6 +11991,17 @@ document.addEventListener('change', function (e) {
 });
 function edAddRow(list) {
   var r = ED.r;
+  if (list === 'decoct') {
+    var ev2 = mashEvents(r), l2 = ev2.length ? ev2[ev2.length - 1] : null, t2 = l2 ? (l2.kind === 'rest' ? l2.r.temp : l2.d.tempResult) : r.mashInTemp;
+    var mv = (r.mainWater || 12) + infuseL(r) + maltTotalKg(r) * 0.7;
+    r.decoctions.push({ kind: 'decoct', form: 'Dickmaische', volume: Math.max(1, Math.round(mv / 3 * 2) / 2), tempIs: null, tempResult: Math.min(76, (t2 || 55) + 9), restTime: 20, partRestTime: 10, partBoilTime: 15, partTemp: 72 });
+    renderEdit(); return;
+  }
+  if (list === 'infuse') {
+    var ev = mashEvents(r), lt = ev.length ? ev[ev.length - 1] : null, ltT = lt ? (lt.kind === 'rest' ? lt.r.temp : lt.d.tempResult) : r.mashInTemp;
+    r.decoctions.push({ kind: 'infuse', form: 'Kochendes Wasser', volume: Math.max(0.5, Math.round((r.mainWater || 12) * 0.2 * 2) / 2), tempIs: null, tempResult: Math.min(76, (ltT || 55) + 8), restTime: 20, partRestTime: 0, partBoilTime: 0, partTemp: null });
+    renderEdit(); return;
+  }
   if (list === 'rests') { var lr = r.rests[r.rests.length - 1]; r.rests.push({ temp: lr ? Math.min(78, lr.temp + 9) : 63, time: 20 }); renderEdit(); return; }
   if (list === 'malts') r.malts.push({ name: '', amount: null, unit: 'kg', ebc: 8, ebcAuto: true });
   else if (list === 'hops') r.hops.push({ name: '', amount: null, alpha: null, time: r.boilTime || 60, type: 'boil', rawType: 'Standard' });
@@ -11925,9 +12036,13 @@ function edApply() {
   r.malts = r.malts.filter(has); r.hops = r.hops.filter(has); r.boilAdds = r.boilAdds.filter(has); r.dryHops = r.dryHops.filter(has); r.fermAdds = r.fermAdds.filter(has);
   r.name = String(r.name || '').trim();
   if (!r.name) errs.push(tx('Das Rezept braucht einen Namen.', 'The recipe needs a name.'));
-  if (!(r.batchL > 0)) errs.push(tx('Trag die Ausschlagwürze in Litern ein.', 'Enter the batch volume in litres.'));
+  if (!(r.batchL > 0)) errs.push(tx('Dem Rezept fehlt die Ausschlagwürze. Trag sie zuerst in der Übersicht unter „Werte von der Rezeptseite eintragen“ ein (steht auf der Rezeptseite unter dem Titel), dann kann die App die Änderungen durchrechnen.', 'The recipe has no batch volume. First enter it in the overview under “Enter the values from the recipe page” (shown on the recipe page below the title); then the app can calculate the changes.'));
   if (!(r.boilTime > 0)) errs.push(tx('Trag die Kochzeit in Minuten ein.', 'Enter the boil time in minutes.'));
   if (!r.malts.length) errs.push(tx('Das Rezept braucht mindestens ein Malz.', 'The recipe needs at least one malt.'));
+  var mxT = mashEvents(r).reduce(function (m, e) { var t = e.kind === 'rest' ? (e.r.time > 0 ? e.r.temp : null) : e.d.tempResult; return t !== null && t > m ? t : m; }, 0);
+  if (r.mashOutTemp !== null && mxT > r.mashOutTemp + 0.5) errs.push(tx('Die Abmaischtemperatur (', 'The mash-out temperature (') + fmtT(r.mashOutTemp) + tx(') ist niedriger als der wärmste Maischschritt (', ') is lower than the warmest mash step (') + fmtT(mxT) + tx('). Erhöhe die Abmaischtemperatur oder senke den Schritt.', '). Raise the mash-out temperature or lower the step.'));
+  r.decoctions.forEach(function (d) { if (d.kind !== 'infuse' && (!(d.volume > 0) || !(d.tempResult >= 30 && d.tempResult <= 100) || d.restTime === null || (d.partTemp !== null && !(d.partTemp >= 30 && d.partTemp <= 100)))) errs.push(tx('Dekoktion: Teilmaische-Menge, Zieltemperatur (30–100 °C) und Rastzeit eintragen.', 'Decoction: enter decoction amount, target temperature (30–100 °C) and rest time.')); d.partRestTime = d.partRestTime || 0; d.partBoilTime = d.partBoilTime || 0; });
+  r.decoctions.forEach(function (d) { if (d.kind === 'infuse' && (!(d.volume > 0) || !(d.tempResult >= 30 && d.tempResult <= 100) || d.restTime === null)) errs.push(tx('Zubrühen: Wassermenge, Zieltemperatur (30–100 °C) und Rastzeit eintragen.', 'Infusion: enter water amount, target temperature (30–100 °C) and rest time.')); });
   r.rests.forEach(function (x, i) { if (!(x.temp >= 30 && x.temp <= 100) || x.time === null) errs.push(tx('Rast ', 'Rest ') + (i + 1) + tx(': Temperatur (30–100 °C) und Dauer eintragen.', ': enter temperature (30–100 °C) and duration.')); });
   r.malts.forEach(function (m) { if (!String(m.name).trim() || !(m.amount > 0)) errs.push(tx('Malz: Name und Menge fehlen bei „', 'Malt: name or amount is missing for “') + (m.name || '?') + tx('“.', '”.')); });
   r.hops.forEach(function (x) { if (!String(x.name).trim() || !(x.amount > 0)) errs.push(tx('Hopfen: Sorte und Menge fehlen bei „', 'Hops: variety or amount is missing for “') + (x.name || '?') + tx('“.', '”.')); });
@@ -11979,7 +12094,8 @@ function logoPick(file) {
       var cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(w * f)); cv.height = Math.max(1, Math.round(hh * f));
       cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
       try { st.logo = cv.toDataURL('image/png'); } catch (e) { st.logo = null; }
-      save(); logoLoad(); logoFieldsRefresh();
+      if (st.logo) { labelOpts().image = 'logo'; }
+      save(); logoLoad(); logoFieldsRefresh(); if (typeof labelOptsRefresh === 'function') labelOptsRefresh();
     };
     im.onerror = function () { var o = $('#logomsg'); if (o) o.textContent = tx('Das Bild konnte nicht geöffnet werden. Nimm PNG, JPG oder SVG.', 'The image could not be opened. Use PNG, JPG or SVG.'); };
     im.src = fr.result;
@@ -11990,10 +12106,11 @@ function logoFieldsRefresh() { var e = $('#logobox'); if (e) e.innerHTML = logoB
 function logoBoxHtml() {
   return '<span class="lbl">' + tx('Eigenes Logo (optional)', 'Your own logo (optional)') + '</span><div class="startbar"><label class="btn" for="lLogo">' + (st.logo ? tx('Anderes Logo wählen', 'Choose another logo') : tx('Logo wählen', 'Choose logo')) + '</label><input type="file" id="lLogo" accept="image/*">' +
     (st.logo ? '<button class="btn" data-act="logoRemove">' + tx('Logo entfernen', 'Remove logo') + '</button>' : '') + '</div>' +
-    '<span class="meta" id="logomsg">' + tx('PNG, JPG oder SVG. Es ersetzt die Hopfendolde auf dem Etikett. Am besten mit durchsichtigem oder hellem Hintergrund.', 'PNG, JPG or SVG. It replaces the hop cone on the label. A transparent or light background works best.') + '</span>';
+    '<span class="meta" id="logomsg">' + tx('PNG, JPG oder SVG, am besten mit durchsichtigem oder hellem Hintergrund. Unter „Bild“ in der Gestaltung wählst du Logo, Hopfendolde oder kein Bild.', 'PNG, JPG or SVG, ideally with a transparent or light background. Under “Image” in the design section you choose logo, hop cone or no image.') + '</span>';
 }
 document.addEventListener('change', function (e) { if (e.target.id === 'lLogo') logoPick(e.target.files && e.target.files[0]); });
 function drawLogo(g, cx, cy, maxW, maxH) {
+  if (!logoImg) return;
   var w = logoImg.naturalWidth || logoImg.width, h = logoImg.naturalHeight || logoImg.height, f = Math.min(maxW / w, maxH / h);
   g.drawImage(logoImg, cx - w * f / 2, cy - h * f / 2, w * f, h * f);
 }
@@ -12120,7 +12237,10 @@ function flowCards() {
   function card(k, lines) { if (!counts[k]) return; cards.push('<div class="ph"><h4>' + esc(PH[k]) + '<small>' + counts[k] + tx(' Schritte</small></h4><ul>',' steps</small></h4><ul>') + lines.map(function (l) { return '<li>' + l + '</li>'; }).join('') + '</ul></div>'); }
   card('prep', [tx('Zutaten abwiegen','Weigh out the ingredients'), tx('Hauptguss ','Strike water ') + esc(fmtL(r.mainWater)) + tx(' auf ',' to ') + esc(fmtT(r.mashInTemp))]);
   var m = [tx('Einmaischen bei ','Mash in at ') + esc(fmtT(r.mashInTemp))];
-  steps.filter(function (s) { return s.phase === 'mash' && s.timer; }).forEach(function (s) { m.push(esc(s.title.replace(/^(Rast|Rest) \d+: /, ''))); });
+  steps.filter(function (s) { return s.phase === 'mash' && (s.timer || /^(Zubrühen|Infusion) \d+: (?!(Rast|rest) )/.test(s.title)); }).forEach(function (s) {
+    var t = s.title.replace(/^(Rast|Rest) \d+: /, '').replace(/^(Zubrühen|Infusion) \d+: (Rast|rest) /, '').replace(/^Zubrühen \d+: (.*) kochendes Wasser zugeben$/, 'Zubrühen: $1 kochendes Wasser').replace(/^Infusion \d+: add (.*) of boiling water$/, 'Infusion: $1 boiling water');
+    m.push(esc(t));
+  });
   m.push(tx('Jodprobe','Iodine test')); m.push(tx('Abmaischen ','Mash out ') + esc(fmtT(r.mashOutTemp)));
   card('mash', m);
   var l = [tx('Läuterruhe 15 min','Lauter rest 15 min')];
@@ -12160,7 +12280,7 @@ function mashChart() {
   var labels = '', hits = '';
   p.segs.forEach(function (s, i) {
     var cx = (X(s.t0) + X(s.t1)) / 2, wpx = X(s.t1) - X(s.t0);
-    var txt = s.mashout ? fmtT(s.temp) : s.dec ? tx('Dekoktion','Decoction') : fmtT(s.temp) + ' · ' + fmtNum(s.t1 - s.t0, 1) + ' min';
+    var txt = s.mashout ? fmtT(s.temp) : s.dec ? tx('Dekoktion','Decoction') : s.inf ? tx('Zubrühen','Infusion') : fmtT(s.temp) + ' · ' + fmtNum(s.t1 - s.t0, 1) + ' min';
     var dupe = s.mashout && i > 0 && Math.abs(p.segs[i - 1].temp - s.temp) < 0.5;
     if ((wpx > 44 || s.mashout) && !dupe) labels += '<text class="pl" x="' + cx + '" y="' + (Y(s.temp) - 8) + '" text-anchor="middle">' + esc(wpx > 80 || s.mashout ? txt : fmtT(s.temp)) + '</text>';
     hits += '<rect x="' + X(s.t0) + '" y="' + T + '" width="' + Math.max(8, wpx) + '" height="' + (H - T - B) + '" fill="transparent" data-tip="' + esc(s.label + ': ' + fmtT(s.temp) + (s.mashout ? '' : ', ' + fmtNum(s.t1 - s.t0, 1) + ' min')) + '"/>';
@@ -12215,9 +12335,9 @@ function renderOverview() {
         (R.sha !== null ? '</div><div class="scale"><label for="scaleS"><strong>' + tx('Deine Sudhausausbeute', 'Your brewhouse efficiency') + '</strong></label><input id="scaleS" type="number" inputmode="decimal" min="20" max="100" step="1" value="' + esc(fmtNum(r.sha, 1).replace(',', '.')) + '"' + (inProgress ? ' disabled' : '') + '><span>%</span><span class="meta">' + (st.scaleSha && Math.abs(st.scaleSha - R.sha) > 0.01 ? tx('Rezept: ', 'recipe: ') + fmtNum(R.sha, 1) + ' %' : tx('wie im Rezept', 'as in the recipe')) + '</span>' : '') +
         tx('<span class="meta" style="flex-basis:100%">Nur hier stellst du Menge und Ausbeute ein, wie auf maischemalzundmehr.de: Eine andere Ausschlagwürze rechnet Malz, Hopfen, weitere Zutaten, Haupt- und Nachguss im gleichen Verhältnis um. Eine andere Sudhausausbeute rechnet die Schüttung um und passt den Nachguss an den Treber an, Stammwürze und Ausschlagwürze bleiben gleich. Temperaturen und Zeiten bleiben.</span>','<span class="meta" style="flex-basis:100%">This is the one place to set volume and efficiency, as on maischemalzundmehr.de: a different batch volume converts malt, hops, other additions, strike and sparge water in the same proportion. A different brewhouse efficiency converts the grain bill and adjusts the sparge water to the spent grains, original gravity and batch volume stay the same. Temperatures and times stay.</span>') +
         (R.batchManual && !inProgress ? tx('<button class="btn" data-act="manualReset">Rezeptwerte von der Rezeptseite korrigieren</button>','<button class="btn" data-act="manualReset">Correct the values from the recipe page</button>') : '') + '</div>') +
-    tx('<dl class="kv"><dt>Hauptguss</dt><dd>','<dl class="kv"><dt>Strike water</dt><dd>') + esc(fmtL(r.mainWater)) + tx('</dd><dt>Nachguss</dt><dd>','</dd><dt>Sparge water</dt><dd>') + esc(fmtL(r.spargeWater)) + tx('</dd><dt>Schüttung</dt><dd>','</dd><dt>Grain bill</dt><dd>') + esc(fmtNum(kg, 2)) + ' kg</dd>' +
-    tx('<dt>Maischevolumen ca.</dt><dd>','<dt>Mash volume approx.</dt><dd>') + (r.mainWater !== null ? esc(fmtL(r.mainWater + kg * 0.7)) : '–') + tx('</dd><dt>Kochzeit</dt><dd>','</dd><dt>Boil time</dt><dd>') + fmtNum(r.boilTime, 0) + tx(' min</dd><dt>Hefe</dt><dd>',' min</dd><dt>Yeast</dt><dd>') + esc(r.yeast || '–') + '</dd></dl>' +
-    tx('<p class="meta">Maischevolumen ≈ Hauptguss + 0,7 L je kg Malz. Passt es nicht in deinen Einkochtopf, reduziere die Ausschlagwürze.</p>','<p class="meta">Mash volume ≈ strike water + 0.7 L per kg of malt. If it does not fit into your kettle, reduce the batch volume.</p>') +
+    tx('<dl class="kv"><dt>Hauptguss</dt><dd>','<dl class="kv"><dt>Strike water</dt><dd>') + esc(fmtL(r.mainWater)) + (infuseL(r) > 0 ? tx('</dd><dt>Zubrühwasser</dt><dd>','</dd><dt>Infusion water</dt><dd>') + esc(fmtL(infuseL(r))) : '') + tx('</dd><dt>Nachguss</dt><dd>','</dd><dt>Sparge water</dt><dd>') + esc(fmtL(r.spargeWater)) + tx('</dd><dt>Schüttung</dt><dd>','</dd><dt>Grain bill</dt><dd>') + esc(fmtNum(kg, 2)) + ' kg</dd>' +
+    tx('<dt>Maischevolumen ca.</dt><dd>','<dt>Mash volume approx.</dt><dd>') + (r.mainWater !== null ? esc(fmtL(r.mainWater + infuseL(r) + kg * 0.7)) : '–') + tx('</dd><dt>Kochzeit</dt><dd>','</dd><dt>Boil time</dt><dd>') + fmtNum(r.boilTime, 0) + tx(' min</dd><dt>Hefe</dt><dd>',' min</dd><dt>Yeast</dt><dd>') + esc(r.yeast || '–') + '</dd></dl>' +
+    (infuseL(r) > 0 ? tx('<p class="meta">Maischevolumen nach dem letzten Zubrühen ≈ Hauptguss + Zubrühwasser + 0,7 L je kg Malz. Passt es nicht in deinen Einkochtopf, reduziere die Ausschlagwürze.</p>','<p class="meta">Mash volume after the last infusion ≈ strike water + infusion water + 0.7 L per kg of malt. If it does not fit into your kettle, reduce the batch volume.</p>') : tx('<p class="meta">Maischevolumen ≈ Hauptguss + 0,7 L je kg Malz. Passt es nicht in deinen Einkochtopf, reduziere die Ausschlagwürze.</p>','<p class="meta">Mash volume ≈ strike water + 0.7 L per kg of malt. If it does not fit into your kettle, reduce the batch volume.</p>')) +
     recipeBar() +
     (R.warnings.length ? tx('<div class="warns"><strong>Hinweise zum Rezept und Import</strong><ul>','<div class="warns"><strong>Notes on the recipe and import</strong><ul>') + R.warnings.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul></div>' : '') +
     '</section>';
@@ -12499,6 +12619,19 @@ function drawFrame(g, type, W, H, mm, ink, acc) {
   }
   g.restore();
 }
+/* Name auf 1 bis n Zeilen verteilen, so dass die längste Zeile möglichst kurz ist */
+function wrapN(g, text, maxW, size, weight, family, n) {
+  g.font = weight + ' ' + size + 'px ' + family;
+  var w = text.split(/\s+/).filter(Boolean), best = { l: [text], m: g.measureText(text).width };
+  if (best.m <= maxW || w.length < 2) return best.l;
+  function rec(start, k, acc) {
+    if (k === 1) { var l = acc.concat([w.slice(start).join(' ')]), m = Math.max.apply(null, l.map(function (x) { return g.measureText(x).width; })); if (m < best.m) best = { l: l, m: m }; return; }
+    for (var i = start + 1; i <= w.length - k + 1; i++) rec(i, k - 1, acc.concat([w.slice(start, i).join(' ')]));
+  }
+  for (var k = 2; k <= Math.min(n, w.length); k++) { rec(0, k, []); if (best.m <= maxW) break; }
+  return best.l;
+}
+function labelImage(O) { var m = O.image || 'hop'; if (m === 'logo' && !(st.logo && logoImg)) m = 'hop'; return m; }
 function renderLabel(cv) {
   var L = labelState(), a = alcCalc(), O = labelOpts();
   var S = labelSize();
@@ -12506,53 +12639,74 @@ function renderLabel(cv) {
   /* Gestaltung im Raster 65 × 90, gleichmäßig auf die gewählte Größe skaliert und mittig gesetzt */
   var W = cv.width, H = cv.height, mm = (W / S.w) * Math.min(S.w / 65, S.h / 90), LW = 65 * mm, LH = 90 * mm;
   var g = cv.getContext('2d'), BODY = O.font === 'serif' ? LFONTS.serif : LFONTS.sans, DISP = LFONTS[O.font] || LFONTS.cond;
-  var dw = O.font === 'script' ? 700 : 800, ns = O.nameSize / 100, ts = O.textSize / 100;
+  var dw = O.font === 'script' ? 700 : 800, pc = function (k) { return (+O[k] || 100) / 100; };
   try { g.fontStretch = O.font === 'cond' ? 'condensed' : 'normal'; } catch (e) { }
-  var paper = O.paper, ink = O.ink, cop = O.accent;
+  var paper = O.paper, ink = O.ink, cop = O.accent, img = labelImage(O);
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, W, H); g.fillStyle = paper; g.fillRect(0, 0, W, H);
   drawFrame(g, O.frameType, W, H, mm, ink, cop);
   g.save(); g.translate((W - LW) / 2, (H - LH) / 2);
-  var maxW = LW - mm * 14;
-  g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = cop;
+  var maxW = LW - mm * 14, gap = mm * 1.6, cx = LW / 2;
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  /* oben: Kopfzeile */
+  var yt = mm * (O.frameType === 'none' ? 5 : 6.5);
   var head = (O.head === null ? tx('SELBST GEBRAUT', 'HOME BREWED') : String(O.head)).trim().toUpperCase().split('').join(' ');
-  var top = mm * 7;
-  if (head) { fitText(g, head, maxW, Math.round(mm * 2.6 * Math.min(ts, 1.25)), 700, BODY, mm * 1.6); g.fillText(head, LW / 2, mm * 9.6); top = mm * 11.5; }
-  var yFoot = mm * 83.6, yStats = mm * 79, yAbv = mm * 74, yLine = mm * 67, yStyle = mm * 64.6;
-  if (!O.stats) { yAbv += mm * 3.4; yLine += mm * 3; yStyle += mm * 3; }
-  if (!O.abv) { yLine += mm * 5.5; yStyle += mm * 5.5; }
-  var name = (L.name || tx('Mein Bier','My beer')); if (O.font !== 'script') name = name.toUpperCase();
-  var base = Math.round(mm * 8.5 * ns), lines = wrapTwo(g, name, maxW, base, dw, DISP), sz = base;
-  lines.forEach(function (ln) { sz = Math.min(sz, fitText(g, ln, maxW, sz, dw, DISP, mm * 4)); });
-  var yLast = (L.style ? yStyle - mm * 3.6 * ts - mm * 1.1 : yLine - mm * 2.4), yFirst = yLast - (lines.length - 1) * sz * 0.95;
-  var nameTop = yFirst - sz * 0.8;
-  var availH = Math.max(mm * 6, nameTop - mm * 1.5 - top), cy = top + availH / 2, ls = Math.min(1, O.logoSize / 100);
-  if (st.logo && logoImg) drawLogo(g, LW / 2, cy, mm * 46 * ls, availH * ls);
-  else { var hs = Math.min(mm * 22, availH / 1.47) * ls; drawHop(g, LW / 2, cy + hs * 0.045, hs); }
-  g.fillStyle = ink; g.font = dw + ' ' + sz + 'px ' + DISP;
-  lines.forEach(function (ln, i) { g.fillText(ln, LW / 2, yFirst + i * sz * 0.95); });
-  if (L.style) { fitText(g, L.style, maxW, Math.round(mm * 3.6 * ts), 400, BODY, mm * 2.4); g.fillText(L.style, LW / 2, yStyle); }
-  g.strokeStyle = cop; g.lineWidth = mm * 0.35; g.beginPath(); g.moveTo(mm * 18, yLine); g.lineTo(LW - mm * 18, yLine); g.stroke();
-  if (O.abv) {
-    g.fillStyle = cop; var at = a ? fmtNum(a.total, 1) + tx(' % VOL',' % ABV') : tx('– % VOL','– % ABV');
-    fitText(g, at, maxW, Math.round(mm * 5.2 * Math.min(ts, 1.25)), 800, O.font === 'script' ? LFONTS.cond : DISP, mm * 3); g.fillText(at, LW / 2, yAbv);
+  if (head) {
+    var hsz = fitText(g, head, maxW, Math.round(mm * 2.6 * pc('headSize')), 700, BODY, mm * 1.4);
+    g.fillStyle = cop; g.fillText(head, cx, yt + hsz * 0.8); yt += hsz + gap * 1.4;
   }
-  g.fillStyle = ink;
-  if (O.stats) {
-    var stats = []; var og = pnum(alcState().og);
-    if (og) stats.push(fmtNum(og, 1) + ' °P'); if (RS.ibu !== null) stats.push(fmtNum(RS.ibu, 0) + ' IBU'); if (RS.ebc !== null) stats.push(fmtNum(RS.ebc, 0) + ' EBC');
-    fitText(g, stats.join('  ·  '), maxW, Math.round(mm * 3.1 * Math.min(ts, 1.2)), 700, BODY, mm * 2); g.fillText(stats.join('  ·  '), LW / 2, yStats);
-  }
+  /* unten, von unten nach oben: Datum/Brauer, Kennzahlen, Alkohol, Linie */
+  var yb = mm * (O.frameType === 'none' ? 86.5 : 85.5);
   var foot = tx('Gebraut am ','Brewed on ') + deDate(L.date) + (L.brewer ? ' · ' + L.brewer : '');
-  fitText(g, foot, maxW, Math.round(mm * 2.9 * Math.min(ts, 1.2)), 400, BODY, mm * 2); g.fillText(foot, LW / 2, yFoot);
+  var fsz = fitText(g, foot, maxW, Math.round(mm * 2.9 * pc('footSize')), 400, BODY, mm * 1.4);
+  g.fillStyle = ink; g.fillText(foot, cx, yb - fsz * 0.22); yb -= fsz + gap * 0.7;
+  if (O.stats) {
+    var stats = [], og = pnum(alcState().og);
+    if (og) stats.push(fmtNum(og, 1) + ' °P'); if (RS.ibu !== null) stats.push(fmtNum(RS.ibu, 0) + ' IBU'); if (RS.ebc !== null) stats.push(fmtNum(RS.ebc, 0) + ' EBC');
+    var stx = stats.join('  ·  '), ssz = fitText(g, stx, maxW, Math.round(mm * 3.1 * pc('statsSize')), 700, BODY, mm * 1.4);
+    g.fillStyle = ink; g.fillText(stx, cx, yb - ssz * 0.22); yb -= ssz + gap * 0.7;
+  }
+  if (O.abv) {
+    var at = a ? fmtNum(a.total, 1) + tx(' % VOL',' % ABV') : tx('– % VOL','– % ABV'), AF = O.font === 'script' ? LFONTS.cond : DISP;
+    var asz = fitText(g, at, maxW, Math.round(mm * 5.2 * pc('abvSize')), 800, AF, mm * 2);
+    g.fillStyle = cop; g.fillText(at, cx, yb - asz * 0.18); yb -= asz * 0.95 + gap * 0.8;
+  }
+  g.strokeStyle = cop; g.lineWidth = mm * 0.35; g.beginPath(); g.moveTo(mm * 18, yb); g.lineTo(LW - mm * 18, yb); g.stroke(); yb -= gap * 1.3;
+  /* Mitte: Bild, Name, Sorte */
+  var name = (L.name || tx('Mein Bier','My beer')); if (O.font !== 'script') name = name.toUpperCase();
+  var styl = L.style ? fitText(g, L.style, maxW, Math.round(mm * 3.6 * pc('styleSize')), 400, BODY, mm * 1.6) : 0;
+  var midH = yb - yt, minImg = mm * 10;
+  var base = Math.round(mm * (img === 'none' ? 12 : 8.5) * pc('nameSize')), lines, sz, TH;
+  function layout(b) {
+    lines = wrapN(g, name, maxW, b, dw, DISP, img === 'none' ? 3 : 2); sz = b;
+    lines.forEach(function (ln) { sz = Math.min(sz, fitText(g, ln, maxW, sz, dw, DISP, mm * 3)); });
+    TH = lines.length * sz * 0.95 + (styl ? gap * 0.5 + styl * 1.05 : 0);
+  }
+  layout(base);
+  var room = img === 'none' ? midH : midH - minImg - gap;
+  while (TH > room && base > mm * 3) { base -= 2; layout(base); }
+  var blockTop;
+  if (img === 'none') blockTop = yt + Math.max(0, (midH - TH) / 2);
+  else {
+    var ih = Math.max(mm * 6, midH - TH - gap), sc = Math.min(1, pc('logoSize')), icy = yt + ih / 2;
+    if (img === 'logo') drawLogo(g, cx, icy, mm * 50 * sc, ih * sc);
+    else { var hs = Math.min(mm * 24, ih / 1.47) * sc; drawHop(g, cx, icy + hs * 0.045, hs); }
+    blockTop = yt + ih + gap;
+  }
+  g.fillStyle = ink; g.font = dw + ' ' + sz + 'px ' + DISP;
+  lines.forEach(function (ln, i) { g.fillText(ln, cx, blockTop + sz * 0.78 + i * sz * 0.95); });
+  if (styl) { g.font = '400 ' + styl + 'px ' + BODY; g.fillText(L.style, cx, blockTop + lines.length * sz * 0.95 + gap * 0.5 + styl * 0.8); }
   g.restore();
 }
 function drawLabelPreview() { var cv = $('#labelcv'); if (cv) renderLabel(cv); }
 var LPAL = [['#f4ecd8', '#3a2614', '#9a4a1c'], ['#ffffff', '#111111', '#b3261e'], ['#1d1d1b', '#f3e9d2', '#d9a441'], ['#e9f0f7', '#12305a', '#1f5fa8'], ['#eef3e2', '#24391a', '#5c8a1e'], ['#f7e3c0', '#4a1f0e', '#c2410c']];
 var LFONTS = { cond: '"Avenir Next Condensed", "Helvetica Neue", Bahnschrift, "Roboto Condensed", "Arial Narrow", "DejaVu Sans Condensed", sans-serif', sans: '-apple-system, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', serif: 'Georgia, "Times New Roman", "DejaVu Serif", serif', script: '"Snell Roundhand", "Brush Script MT", "Segoe Script", "Lucida Handwriting", cursive' };
 function labelOpts() {
-  var d = { paper: LPAL[0][0], ink: LPAL[0][1], accent: LPAL[0][2], nameSize: 100, textSize: 100, logoSize: 100, font: 'cond', frame: true, frameType: null, size: '65x90', wmm: 65, hmm: 90, count: null, stats: true, abv: true, head: null };
+  var d = { paper: LPAL[0][0], ink: LPAL[0][1], accent: LPAL[0][2], nameSize: 100, headSize: 100, styleSize: 100, abvSize: 100, statsSize: 100, footSize: 100, logoSize: 100, image: null, font: 'cond', frame: true, frameType: null, size: '65x90', wmm: 65, hmm: 90, count: null, stats: true, abv: true, head: null };
   st.labelStyle = st.labelStyle || {};
+  var ls0 = st.labelStyle;
+  if (ls0.textSize && ls0.headSize === undefined) ['headSize', 'styleSize', 'abvSize', 'statsSize', 'footSize'].forEach(function (k) { ls0[k] = ls0.textSize; });
+  if (ls0.image === undefined || ls0.image === null) ls0.image = st.logo ? 'logo' : 'hop';
   for (var k in d) if (st.labelStyle[k] === undefined) st.labelStyle[k] = d[k];
   if (!st.labelStyle.frameType) st.labelStyle.frameType = st.labelStyle.frame === false ? 'none' : 'double';
   return st.labelStyle;
@@ -12575,17 +12729,22 @@ function labelOptsHtml() {
   function rng(k, t, a, b) { return '<label><div>' + t + ' <span id="lsv_' + k + '">' + o[k] + ' %</span></div><input type="range" data-ls="' + k + '" min="' + a + '" max="' + b + '" step="5" value="' + o[k] + '"></label>'; }
   function chk(k, t) { return '<label class="lchk"><input type="checkbox" data-ls="' + k + '"' + (o[k] ? ' checked' : '') + '>' + t + '</label>'; }
   var S = labelSize(), frames = [['double', tx('Doppelt', 'Double')], ['single', tx('Einfach', 'Single')], ['thick', tx('Kräftig', 'Bold')], ['round', tx('Abgerundet', 'Rounded')], ['dashed', tx('Gestrichelt', 'Dashed')], ['corners', tx('Nur Ecken', 'Corners only')], ['ornament', tx('Mit Eckverzierung', 'With corner ornaments')], ['none', tx('Ohne', 'None')]];
+  var imgs = [['hop', tx('Hopfendolde', 'Hop cone')]].concat(st.logo ? [['logo', tx('Eigenes Logo', 'Your own logo')]] : []).concat([['none', tx('Kein Bild', 'No image')]]);
   var fonts = [['cond', tx('Schmal, kräftig', 'Condensed, bold')], ['sans', tx('Normal', 'Regular')], ['serif', tx('Serifen', 'Serif')], ['script', tx('Schreibschrift', 'Script')]];
   return '<h4>' + tx('Gestaltung', 'Design') + '</h4>' +
     '<div class="lpal" role="group" aria-label="' + tx('Farbvorlagen', 'Colour presets') + '">' + LPAL.map(function (p, i) { return '<button data-act="lpal" data-i="' + i + '" style="background:' + p[0] + ';color:' + p[1] + ';border-color:' + p[2] + '" title="' + tx('Farbvorlage ', 'Colour preset ') + (i + 1) + '">A</button>'; }).join('') + '</div>' +
     '<div class="lgrid">' + col('paper', tx('Hintergrund', 'Background')) + col('ink', tx('Schriftfarbe', 'Text colour')) + col('accent', tx('Akzentfarbe', 'Accent colour')) + '</div>' +
-    '<div class="lgrid">' + rng('nameSize', tx('Größe Name', 'Name size'), 60, 140) + rng('textSize', tx('Größe Text', 'Text size'), 70, 140) + rng('logoSize', tx('Größe Bild', 'Image size'), 50, 100) + '</div>' +
+    '<div class="lgrid"><label>' + tx('Bild', 'Image') + '<select data-ls="image">' + imgs.map(function (f) { return '<option value="' + f[0] + '"' + (o.image === f[0] ? ' selected' : '') + '>' + f[1] + '</option>'; }).join('') + '</select></label>' +
+    (o.image === 'none' ? '' : rng('logoSize', tx('Größe Bild', 'Image size'), 40, 100)) + '</div>' +
+    '<h4>' + tx('Schriftgrößen', 'Text sizes') + '</h4>' +
+    '<div class="lgrid">' + rng('headSize', tx('Kopfzeile', 'Headline'), 50, 200) + rng('nameSize', tx('Name', 'Name'), 50, 160) + rng('styleSize', tx('Sorte', 'Style'), 50, 180) +
+    rng('abvSize', tx('Alkohol', 'Alcohol'), 50, 160) + rng('statsSize', '°P, IBU, EBC', 50, 160) + rng('footSize', tx('Datum, Brauer', 'Date and brewer'), 50, 180) + '</div>' +
     '<div class="lgrid"><label>' + tx('Schriftart', 'Typeface') + '<select data-ls="font">' + fonts.map(function (f) { return '<option value="' + f[0] + '"' + (o.font === f[0] ? ' selected' : '') + '>' + f[1] + '</option>'; }).join('') + '</select></label>' +
     '<label>' + tx('Kopfzeile', 'Headline') + '<input data-ls="head" value="' + esc(o.head === null ? tx('SELBST GEBRAUT', 'HOME BREWED') : o.head) + '"></label></div>' +
     '<div class="lgrid"><label>' + tx('Rahmen', 'Frame') + '<select data-ls="frameType">' + frames.map(function (f) { return '<option value="' + f[0] + '"' + (o.frameType === f[0] ? ' selected' : '') + '>' + f[1] + '</option>'; }).join('') + '</select></label>' +
-    '<label>' + tx('Größe (Breite × Höhe)', 'Size (width × height)') + '<select data-ls="size">' + LSIZES.map(function (z) { return '<option value="' + z + '"' + (o.size === z ? ' selected' : '') + '>' + z.replace('x', ' × ') + ' mm</option>'; }).join('') + '<option value="custom"' + (o.size === 'custom' ? ' selected' : '') + '>' + tx('Eigene Größe', 'Custom size') + '</option></select></label>' +
+    '<label>' + tx('Größe (B × H)', 'Size (W × H)') + '<select data-ls="size">' + LSIZES.map(function (z) { return '<option value="' + z + '"' + (o.size === z ? ' selected' : '') + '>' + z.replace('x', ' × ') + ' mm</option>'; }).join('') + '<option value="custom"' + (o.size === 'custom' ? ' selected' : '') + '>' + tx('Eigene Größe', 'Custom size') + '</option></select></label>' +
     (o.size === 'custom' ? '<label>' + tx('Breite mm', 'Width mm') + '<input type="number" inputmode="decimal" min="30" max="200" step="1" data-ls="wmm" value="' + esc(o.wmm) + '"></label><label>' + tx('Höhe mm', 'Height mm') + '<input type="number" inputmode="decimal" min="30" max="287" step="1" data-ls="hmm" value="' + esc(o.hmm) + '"></label>' : '') +
-    '<label>' + tx('Anzahl auf A4 (höchstens ', 'Number on A4 (at most ') + '<span id="lsmax">' + S.max + '</span>)<input type="number" inputmode="numeric" min="1" max="' + S.max + '" step="1" data-ls="count" value="' + S.n + '"></label></div>' +
+    '<label><span>' + tx('Anzahl auf A4 (max. ', 'Number on A4 (max. ') + '<b id="lsmax" style="font-weight:inherit">' + S.max + '</b>)</span><input type="number" inputmode="numeric" min="1" max="' + S.max + '" step="1" data-ls="count" value="' + S.n + '"></label></div>' +
     '<div class="lgrid">' + chk('abv', tx('Alkoholgehalt', 'Alcohol content')) + chk('stats', '°P, IBU, EBC') + '</div>' +
     '<button class="btn" data-act="lreset">' + tx('Gestaltung zurücksetzen', 'Reset design') + '</button>';
 }
@@ -12597,6 +12756,7 @@ function lsInput(e) {
   var v = $('#lsv_' + k); if (v) v.textContent = o[k] + ' %';
   save();
   if (k === 'size' && e.type === 'change') { o.count = null; save(); labelOptsRefresh(); }
+  else if (k === 'image' && e.type === 'change') { labelOptsRefresh(); }
   else if (k === 'wmm' || k === 'hmm') { o.count = null; var S = labelSize(), c = $('[data-ls="count"]'); if (c) { c.value = S.n; c.max = S.max; } if ($('#lsmax')) $('#lsmax').textContent = S.max; }
   if ($('#lsizeinfo')) $('#lsizeinfo').textContent = labelSizeInfo();
   if ($('#sheetbtn')) $('#sheetbtn').textContent = labelSheetBtn();
@@ -12735,9 +12895,9 @@ function buildProtocol() {
   d.heading(tx('Eckdaten','Key figures'), 13);
   d.kv([[tx('Ausschlagwürze','Batch volume (cast-out wort)'), r.batchL !== null ? fmtL(r.batchL) : '–'], [tx('Stammwürze','Original gravity'), r.og !== null ? fmtNum(r.og, 1) + ' °P' : '–'], [tx('Bittere','Bitterness'), r.ibu !== null ? fmtNum(r.ibu, 0) + ' IBU' : '–'],
     [tx('Farbe','Colour'), r.ebc !== null ? fmtNum(r.ebc, 0) + ' EBC' : '–'], [tx('Alkohol (Rezept)','Alcohol (recipe)'), r.abv !== null ? fmtNum(r.abv, 1) + tx(' % vol',' % ABV') : '–'], [tx('Sudhausausbeute','Brewhouse efficiency'), r.sha !== null ? fmtNum(r.sha, 1) + ' %' : '–'],
-    [tx('Hauptguss','Strike water'), fmtL(r.mainWater)], [tx('Nachguss','Sparge water'), fmtL(r.spargeWater)], [tx('Kochzeit','Boil time'), fmtNum(r.boilTime, 0) + ' min'],
+    [tx('Hauptguss','Strike water'), fmtL(r.mainWater)]].concat(infuseL(r) > 0 ? [[tx('Zubrühwasser','Infusion water'), fmtL(infuseL(r))]] : []).concat([[tx('Nachguss','Sparge water'), fmtL(r.spargeWater)], [tx('Kochzeit','Boil time'), fmtNum(r.boilTime, 0) + ' min'],
     [tx('Hefe','Yeast'), r.yeast || '–'], [tx('Gärtemperatur','Fermentation temperature'), r.fermTemp ? r.fermTemp + ' °C' : '–'], [tx('Endvergärungsgrad','Attenuation'), r.attenuation !== null ? fmtNum(r.attenuation, 0) + ' %' : '–'],
-    [tx('Karbonisierung','Carbonation'), r.carbonation !== null ? fmtNum(r.carbonation, 1) + ' g/l CO2' : '–']], 2);
+    [tx('Karbonisierung','Carbonation'), r.carbonation !== null ? fmtNum(r.carbonation, 1) + ' g/l CO2' : '–']]), 2);
   d.heading(tx('Zutaten','Ingredients'), 13);
   var rows = r.malts.map(function (m) { return [tx('Malz','Malt'), fmtAmount(m.amount, m.unit) + ' ' + m.name]; })
     .concat(r.hops.map(function (h) { return [tx('Hopfen ','Hops ') + (h.type === 'fwh' ? tx('Vorderwürze','First wort') : h.type === 'whirlpool' ? 'Whirlpool' : fmtNum(Math.min(h.time, r.boilTime), 0) + ' min'), hopLabel(h)]; }))
@@ -12919,7 +13079,7 @@ function showFlow() {
 }
 function showRecipe() {
   var r = RS, html = '';
-  html += tx('<dl class="kv"><dt>Sorte</dt><dd>','<dl class="kv"><dt>Style</dt><dd>') + esc(R.style || '–') + tx('</dd><dt>Autor</dt><dd>','</dd><dt>Author</dt><dd>') + esc(R.author || '–') + tx('</dd><dt>Ausschlagwürze</dt><dd>','</dd><dt>Batch volume</dt><dd>') + sv(r.batchL, 1, 'L') + tx('</dd><dt>Stammwürze</dt><dd>','</dd><dt>Original gravity</dt><dd>') + sv(r.og, 1, '°P') + tx('</dd><dt>Hauptguss / Nachguss</dt><dd>','</dd><dt>Strike / sparge water</dt><dd>') + esc(fmtL(r.mainWater)) + ' / ' + esc(fmtL(r.spargeWater)) + '</dd>' +
+  html += tx('<dl class="kv"><dt>Sorte</dt><dd>','<dl class="kv"><dt>Style</dt><dd>') + esc(R.style || '–') + tx('</dd><dt>Autor</dt><dd>','</dd><dt>Author</dt><dd>') + esc(R.author || '–') + tx('</dd><dt>Ausschlagwürze</dt><dd>','</dd><dt>Batch volume</dt><dd>') + sv(r.batchL, 1, 'L') + tx('</dd><dt>Stammwürze</dt><dd>','</dd><dt>Original gravity</dt><dd>') + sv(r.og, 1, '°P') + tx('</dd><dt>Hauptguss / Nachguss</dt><dd>','</dd><dt>Strike / sparge water</dt><dd>') + esc(fmtL(r.mainWater)) + ' / ' + esc(fmtL(r.spargeWater)) + '</dd>' + (infuseL(r) > 0 ? tx('<dt>Zubrühwasser</dt><dd>','<dt>Infusion water</dt><dd>') + esc(fmtL(infuseL(r))) + '</dd>' : '') +
     tx('<dt>Gärtemperatur</dt><dd>','<dt>Fermentation temperature</dt><dd>') + esc(r.fermTemp ? r.fermTemp + ' °C' : '–') + tx('</dd><dt>Endvergärungsgrad</dt><dd>','</dd><dt>Attenuation</dt><dd>') + (r.attenuation !== null ? fmtNum(r.attenuation, 0) + ' %' : '–') + tx('</dd><dt>Karbonisierung</dt><dd>','</dd><dt>Carbonation</dt><dd>') + (r.carbonation !== null ? fmtNum(r.carbonation, 1) + ' g/l CO₂' : '–') + '</dd></dl>';
   html += tx('<h3>Malz</h3><div class="items">','<h3>Malt</h3><div class="items">') + r.malts.map(function (m) { return '<div class="il">' + esc(fmtAmount(m.amount, m.unit)) + '</div><div class="iv">' + esc(m.name) + '</div>'; }).join('') + '</div>';
   html += tx('<h3>Hopfen und Zutaten</h3><div class="items">','<h3>Hops and additions</h3><div class="items">') + r.hops.map(function (h) { return '<div class="il">' + (h.type === 'fwh' ? tx('Vorderwürze','First wort') : h.type === 'whirlpool' ? 'Whirlpool' : fmtNum(h.time, 0) + ' min') + '</div><div class="iv">' + esc(hopLabel(h)) + '</div>'; }).join('') +
@@ -13012,7 +13172,7 @@ document.addEventListener('click', function (e) {
     case 'restoreOrig': restoreOriginal(); break;
     case 'lpal': var lp = LPAL[+a.getAttribute('data-i')], lo = labelOpts(); lo.paper = lp[0]; lo.ink = lp[1]; lo.accent = lp[2]; save(); labelOptsRefresh(); break;
     case 'lreset': st.labelStyle = null; save(); labelOptsRefresh(); break;
-    case 'logoRemove': st.logo = null; save(); logoLoad(); logoFieldsRefresh(); break;
+    case 'logoRemove': st.logo = null; if (st.labelStyle && st.labelStyle.image === 'logo') st.labelStyle.image = 'hop'; save(); logoLoad(); logoFieldsRefresh(); labelOptsRefresh(); break;
     case 'qrText': useQrText($('#qrlink').value); break;
     case 'pasteLoad': var v = $('#paste').value.trim(); if (v) tryLoad(v, tx('eingefügt','pasted')); else renderImport(tx('Das Textfeld ist leer. Füge den JSON-Text aus dem Export ein.','The text field is empty. Paste the JSON text from the export.')); break;
     case 'cancelImport': render(); break;
