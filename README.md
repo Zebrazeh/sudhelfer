@@ -4,14 +4,16 @@
 
 Web-Apps, die Hobbybrauer Schritt für Schritt durch einen Brautag im Einkochtopf führen: vom Einmaischen bis zum Abfüllen. Sie lesen Rezepte von [maischemalzundmehr.de](https://www.maischemalzundmehr.de/) sowie BeerXML- und BeerJSON-Dateien und machen daraus einen eindeutigen Ablauf mit gut lesbarer Anzeige der Zieltemperatur, Rühranzeige, Timern und Bestätigung jedes Schritts.
 
-Es gibt zwei Varianten. Beide laufen auf Laptop, Tablet und Handy, lassen sich auf iPhone, iPad und Android als App auf den Home-Bildschirm legen und funktionieren danach auch offline. Sie speichern getrennt voneinander.
+Es gibt zwei Varianten. Beide laufen auf Laptop, Tablet und Handy, lassen sich auf iPhone, iPad und Android als App auf den Home-Bildschirm legen und funktionieren danach auch offline. Sie speichern getrennt voneinander. **Weiterentwickelt wird nur noch Sudhelfer Plus.** Sudhelfer Einkochtopf bleibt unverändert online; für Rezepte mit Zubrühen oder Dekoktion bitte Sudhelfer Plus nutzen.
 
 | | **Sudhelfer Einkochtopf** | **Sudhelfer Plus** |
 |---|---|---|
 | Online | **[danielmenzel.de/sudhelfer](https://danielmenzel.de/sudhelfer/)** | **[danielmenzel.de/sudhelfer-plus](https://danielmenzel.de/sudhelfer-plus/)** |
 | Sprache | Deutsch | Deutsch und Englisch, Umschalter oben rechts |
 | Rezept | laden und auf die eigene Sudgröße umrechnen | zusätzlich bearbeiten und speichern |
-| Etikett | festes Design | eigenes Logo, Farben, Schrift, Rahmen, Größe |
+| Maischen | Rasten mit Aufheizen | zusätzlich Zubrühen und Dekoktion |
+| Etikett | festes Design | eigenes Logo oder kein Bild, Farben, Schrift, Größe jedes Textes, Rahmen, Etikettgröße |
+| Weiterentwicklung | abgeschlossen | aktiv |
 | Quellcode | dieses Verzeichnis | [`plus/`](plus/) |
 
 > **Hinweis:** Sudhelfer ist ein privates Hobby-Projekt. Es steht in keiner Verbindung zu maischemalzundmehr.de und ist kein offizielles Angebot der Seite. Die Rezepte stammen von den jeweiligen Autorinnen und Autoren.
@@ -19,11 +21,12 @@ Es gibt zwei Varianten. Beide laufen auf Laptop, Tablet und Handy, lassen sich a
 ## Sudhelfer Plus: was dazukommt
 
 - **Zwei Sprachen:** Deutsch und Englisch, umschaltbar ohne Neuladen. Übersetzt sind auch Brauschritte, Rechner, Etikett und PDF-Protokoll.
-- **Rezept bearbeiten:** Malz, Hopfen, weitere Zutaten, Stopfhopfen, Gärzutaten und Rasten ändern, entfernen und hinzufügen. Ausschlagwürze, Stammwürze, Alkohol, Bittere und Farbe rechnet die App laufend neu und zeigt „vorher → jetzt“.
+- **Rezept bearbeiten:** Malz, Hopfen, weitere Zutaten, Stopfhopfen, Gärzutaten und Maischschritte ändern, entfernen und hinzufügen. Ausschlagwürze, Stammwürze, Alkohol, Bittere und Farbe rechnet die App laufend neu und zeigt „vorher → jetzt“.
+- **Zubrühen und Dekoktion:** Rezepte von maischemalzundmehr.de in Dekoktionsform (Zubrühen mit kochendem Wasser, Dick- und Dünnmaische) und BeerXML/BeerJSON mit Zubrüh-Schritten werden Schritt für Schritt geführt, auch Exporte aus dem kleinen Brauhelfer. Fehlt die Einmaisch-Wassertemperatur, rechnet die App sie aus.
 - **Abhängigkeiten:** Die Ausschlagwürze folgt der Wasserbilanz (Hauptguss + Nachguss − Treberverlust − Verdampfung). Menge und Sudhausausbeute stellst du an einer Stelle in der Übersicht ein, das ganze Rezept wird umgerechnet.
 - **Alphasäure:** Hat dein Hopfen einen anderen Alphasäurewert als im Rezept, passt die App die Grammzahl an, die Bittere bleibt gleich.
 - **Rezept speichern:** als JSON-Datei, die sich wieder laden lässt. Das Original lässt sich wiederherstellen.
-- **Etikett gestalten:** eigenes Logo, Farbvorlagen und freie Farben, Schriftart und Schriftgrößen, acht Rahmen, Etikettgröße und Anzahl auf dem A4-Bogen.
+- **Etikett gestalten:** eigenes Logo, Hopfendolde oder kein Bild, Farbvorlagen und freie Farben, Schriftart, ein Schieberegler für jeden Text (Kopfzeile, Name, Sorte, Alkohol, Kennzahlen, Datum und Brauer), acht Rahmen, Etikettgröße und Anzahl auf dem A4-Bogen.
 - **Sonstiges:** Brauvorgang jederzeit abbrechen (Klick auf „Sudhelfer“ oben links), Warnung bei heiß gemessener Stammwürze, Prüfung unplausibler Rezeptwerte.
 
 **Rezept bearbeiten** mit laufend neu berechneten Werten:

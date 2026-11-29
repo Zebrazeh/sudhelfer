@@ -4,14 +4,16 @@
 
 Web apps that guide homebrewers step by step through a brew day with a simple electric kettle (the German "Einkochtopf" setup): from mashing in to bottling. They read recipes from [maischemalzundmehr.de](https://www.maischemalzundmehr.de/) as well as BeerXML and BeerJSON files and turn them into an unambiguous sequence with a large target temperature display, a stirring indicator, timers and a confirmation for every step.
 
-There are two variants. Both run on laptops, tablets and phones, can be added to the home screen on iPhone, iPad and Android, and then also work offline. They store their data separately.
+There are two variants. Both run on laptops, tablets and phones, can be added to the home screen on iPhone, iPad and Android, and then also work offline. They store their data separately. **Only Sudhelfer Plus is developed further.** Sudhelfer Einkochtopf stays online unchanged; for recipes with infusions of boiling water or decoction please use Sudhelfer Plus.
 
 | | **Sudhelfer Einkochtopf** | **Sudhelfer Plus** |
 |---|---|---|
 | Online | **[danielmenzel.de/sudhelfer](https://danielmenzel.de/sudhelfer/)** | **[danielmenzel.de/sudhelfer-plus](https://danielmenzel.de/sudhelfer-plus/)** |
 | Language | German | German and English, switch at the top right |
 | Recipe | load and scale to your batch size | also edit and save |
-| Label | fixed design | your own logo, colours, typeface, frame, size |
+| Mashing | rests with heating | also infusions of boiling water and decoction |
+| Label | fixed design | your own logo or no image, colours, typeface, size of every text, frame, label size |
+| Development | finished | active |
 | Source code | this directory | [`plus/`](plus/) |
 
 > **Note:** Sudhelfer is a private hobby project. It is not affiliated with maischemalzundmehr.de and is not an official offering of that site. The recipes belong to their respective authors.
@@ -26,14 +28,15 @@ There are two variants. Both run on laptops, tablets and phones, can be added to
   - BeerXML 1.0 (e.g. from BeerSmith, Brewfather, Kleiner Brauhelfer, Brewer's Friend)
   - BeerJSON 1.0
 - **Overview:** key figures, phases, mash schedule chart, boil schedule with addition times. Batch volume and brewhouse efficiency are set in one place and the whole recipe is converted.
-- **Edit the recipe:** change, remove or add malts, hops, other additions, dry hops, fermentation additions and mash rests. Batch volume, original gravity, alcohol, bitterness and colour are recalculated continuously and shown as "was → now".
+- **Edit the recipe:** change, remove or add malts, hops, other additions, dry hops, fermentation additions and mash steps (rests, infusions, decoctions). Batch volume, original gravity, alcohol, bitterness and colour are recalculated continuously and shown as "was → now".
+- **Infusion and decoction:** decoction-style recipes from maischemalzundmehr.de (infusions of boiling water, thick and thin decoctions) and BeerXML/BeerJSON with infusion steps are guided step by step, including exports from Kleiner Brauhelfer. If the strike water temperature is missing, the app calculates it.
 - **Dependencies:** the batch volume follows the water balance (strike water + sparge water − spent grain loss − evaporation).
 - **Alpha acid:** if your hops have a different alpha acid value than the recipe, the app adjusts the amount in grams so that the bitterness stays the same.
 - **Save the recipe** as a JSON file that can be loaded again. The original can be restored.
 - **Brew mode:** large target temperature with a hint what to do (heat, hold, boil, cool, off), stirring indicator, timers with sound, every step confirmed with a tick and OK, going back possible at any time. A click on "Sudhelfer" at the top left aborts the brew.
 - **All the way to the end:** preparation, mashing with iodine test, lautering, boil, whirlpool, cooling without active chilling, pitching, primary fermentation, dry hopping, final attenuation, bottling, bottle conditioning.
 - **Calculators:** original gravity with temperature correction and Pearson square (dilute or raise the gravity), priming sugar for bottle conditioning, alcohol content after bottle conditioning.
-- **Output:** brew log as a PDF, bottle label as a PNG (single or A4 sheet) with your own logo, colour presets and free colours, typeface and sizes, eight frames, label size and number per sheet.
+- **Output:** brew log as a PDF, bottle label as a PNG (single or A4 sheet) with your own logo, a hop cone or no image, colour presets and free colours, typeface, a slider for every text (header, name, style, alcohol, key figures, date and brewer), eight frames, label size and number per sheet.
 - Progress, timers and inputs are stored in the browser. Reloading the page is safe.
 
 Units are metric (°P, litres, kg, g/l, EBC).
